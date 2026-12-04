@@ -1,4 +1,4 @@
-# WordPress user admin
+# WP FTP Userdesk
 
 The tool shows every WordPress site in public_html. It resets passwords and adds users.
 

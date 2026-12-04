@@ -86,7 +86,7 @@ class PasskeyLogin
 
     private function webAuthn(): WebAuthn
     {
-        return new WebAuthn('User Admin', preg_replace('/:\d+$/', '', $this->host), ['none']);
+        return new WebAuthn('WP FTP Userdesk',preg_replace('/:\d+$/', '', $this->host), ['none']);
     }
 
     private function decode(array $response, string $key): string

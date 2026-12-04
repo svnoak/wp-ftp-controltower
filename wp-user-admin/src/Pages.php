@@ -175,7 +175,7 @@ class Pages
     // $back is [address, label]. $head is markup for the heading row. $cardIcon puts the page in a card with a round icon.
     private static function document(string $title, string $content, ?string $token, ?string $section, array $scripts = [], ?array $back = null, string $head = '', ?string $cardIcon = null): string
     {
-        $brand = '<span class="brand-mark">' . self::icon('key') . '</span><span class="brand-name">User admin</span>';
+        $brand = '<span class="brand-mark">' . self::icon('key') . '</span><span class="brand-name">WP FTP Userdesk</span>';
         if ($section === null) {
             $header = '<header class="brand">' . $brand . '</header>';
         } else {
@@ -203,7 +203,7 @@ class Pages
         return '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
             . '<meta name="viewport" content="width=device-width, initial-scale=1">'
             . ($token === null ? '' : '<meta name="csrf-token" content="' . self::e($token) . '">')
-            . '<title>' . self::e($title) . ' - User Admin</title>'
+            . '<title>' . self::e($title) . ' - WP FTP Userdesk</title>'
             . '<link rel="stylesheet" href="' . self::assetAddress('style.css') . '">'
             . $scriptTags
             . '</head><body class="' . ($section === null ? 'guest' : 'app') . '">' . $header

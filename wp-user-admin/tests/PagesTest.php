@@ -1529,4 +1529,18 @@ return [
         });
     },
 
+    'every page shows the product name' => function () {
+        pagesWithApp([], function ($app) {
+            $client = new PagesClient($app);
+            $authenticator = pagesRegister($client, $app);
+            $loginPage = $client->get('/');
+            $session = pagesLogIn($client, $app, $authenticator);
+            $sitesPage = $client->get('/');
+            foreach (['login page' => $loginPage, 'sites page' => $sitesPage] as $label => $response) {
+                assertContainsText('<span class="brand-name">WP FTP Userdesk</span>', $response['body'], $label . ' brand');
+                assertSameValue(1, preg_match('/<title>[^<]* - WP FTP Userdesk<\/title>/', $response['body']), $label . ' title');
+            }
+        });
+    },
+
 ];
