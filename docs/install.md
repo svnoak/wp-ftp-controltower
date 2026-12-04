@@ -26,7 +26,7 @@ In this guide, the sites are in `public_html` and the subdomain is `users.exampl
 2. Set its folder (often called the document root) to `public_html/wp-user-admin`.
 3. Turn on HTTPS for the subdomain. The tool refuses to open without it.
 
-## 3. Create the configuration
+## 3. Create the upload folder
 
 1. Open a terminal in the folder `wp-user-admin` on your computer.
 2. If you have PHP, run:
@@ -43,26 +43,19 @@ In this guide, the sites are in `public_html` and the subdomain is `users.exampl
 
 3. Enter the subdomain without `https://`, for example `users.example.org`.
 4. Enter the IP addresses that may open the tool. To allow every address, leave the line empty.
-5. Copy the setup code. The terminal shows it once.
+5. Write down the setup code, for example `Gladly-Giddily-Copier-5838`. The terminal shows it once.
 
-The command creates the file `config.php`.
+The command creates the folder `dist/wp-user-admin` with everything that the server needs.
 
-## 4. Upload the files
+## 4. Upload the folder
 
-1. In your FTP client, turn on the display of hidden files. The file `.htaccess` is hidden on many computers.
-2. Create the folder `public_html/wp-user-admin` on the server.
-3. Upload these items into it:
+Warning: Keep the files inside their folder. If you put them directly into `public_html`, they can replace the files of your main site.
 
-   ```
-   .htaccess
-   index.php
-   config.php
-   assets
-   lib
-   src
-   ```
+1. In your FTP client, open `public_html` on the server.
+2. Upload the folder `dist/wp-user-admin` into it.
+3. Turn on the display of hidden files. Check that the file `.htaccess` is in the folder on the server. It protects the tool.
 
-Leave out `bin`, `tests` and `e2e`. The server does not need them.
+The server then has the folder `public_html/wp-user-admin`.
 
 ## 5. Register your passkey
 
@@ -89,16 +82,19 @@ If an address shows code or data, delete the folder `wp-user-admin` from the ser
 ## Update the tool
 
 1. Download the new version.
-2. Upload `.htaccess`, `index.php`, `assets`, `lib` and `src` again, and replace the old files.
-3. Keep `config.php` and the folder `data` on the server. They hold your settings and administrators.
+2. If the folder `dist` exists on your computer, delete it.
+3. Repeat steps 3 and 4 with the same answers, and replace the old files.
+4. Keep the folder `data` on the server. It holds your administrators and the change log.
+
+Your passkeys still work, and you do not need the new setup code.
 
 ## If something does not work
 
 | What you see | What to do |
 |---|---|
-| The tool is not set up | Upload `config.php` to the same folder as `index.php`. |
+| The tool is not set up | Upload the complete folder `dist/wp-user-admin` again. |
 | Open this tool over a secure HTTPS connection | Turn on HTTPS for the subdomain, and open the address with `https://`. |
-| This address is not allowed to open the tool | Open the exact subdomain from step 3. To change it, delete `config.php` on your computer, repeat step 3 and upload the new file. |
-| Your IP address is not allowed | Delete `config.php` on your computer, repeat step 3 with your current IP address and upload the new file. |
+| This address is not allowed to open the tool | Open the exact subdomain from step 3. To change it, delete the folder `dist` on your computer and repeat steps 3 and 4. |
+| Your IP address is not allowed | Delete the folder `dist` on your computer. Repeat steps 3 and 4 with your current IP address. |
 | The administrator file could not be written | In your hosting panel, allow PHP to write to the folder `wp-user-admin`. |
 | A site is missing | Check that the site is at most two folders below `public_html`. Some hosts separate the site folders, and the tool cannot read them there. |

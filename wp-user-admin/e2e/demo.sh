@@ -34,7 +34,7 @@ is_zero() { [ "$1" -eq 0 ]; }
 prints_address() { grep -qF "http://localhost:$PORT/wp-user-admin/" "$OUTPUT_FILE"; }
 
 prints_setup_code() {
-  grep -Eq 'Setup code.*[^0-9a-fA-F][0-9a-fA-F]{32}($|[^0-9a-fA-F])' "$OUTPUT_FILE"
+  grep -Eq 'Setup code.*[A-Z][a-z]+-[A-Z][a-z]+-[A-Z][a-z]+-[0-9]{4}' "$OUTPUT_FILE"
 }
 
 http_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$1"; }

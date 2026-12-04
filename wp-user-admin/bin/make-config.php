@@ -10,9 +10,10 @@ function fail(string $message): void
     exit(1);
 }
 
-$path = dirname(__DIR__) . '/config.php';
-if (file_exists($path)) {
-    fail('config.php already exists. Delete it first to create a new one.');
+$root = dirname(__DIR__);
+$dist = $root . '/dist';
+if (file_exists($dist)) {
+    fail('The dist folder exists. Delete dist first, then run the command again.');
 }
 
 echo "Host (with the port, if any): ";
@@ -29,9 +30,39 @@ foreach ($addresses as $address) {
     }
 }
 
-$code = bin2hex(random_bytes(16));
+function copyTool(string $source, string $target): void
+{
+    if (!mkdir($target, 0755, true)) {
+        fail('The folder ' . $target . ' could not be created.');
+    }
+    foreach (scandir($source) as $name) {
+        if ($name === '.' || $name === '..' || $name === '.DS_Store') {
+            continue;
+        }
+        if (is_dir($source . '/' . $name)) {
+            copyTool($source . '/' . $name, $target . '/' . $name);
+        } elseif (!copy($source . '/' . $name, $target . '/' . $name)) {
+            fail('The file ' . $name . ' could not be copied.');
+        }
+    }
+}
+
+require $root . '/src/PasswordGenerator.php';
+
+$folder = $dist . '/wp-user-admin';
+mkdir($folder, 0755, true) || fail('The folder ' . $folder . ' could not be created.');
+foreach (['.htaccess', 'index.php'] as $file) {
+    copy($root . '/' . $file, $folder . '/' . $file) || fail('The file ' . $file . ' could not be copied.');
+}
+foreach (['assets', 'lib', 'src'] as $directory) {
+    copyTool($root . '/' . $directory, $folder . '/' . $directory);
+}
+
+$code = PasswordGenerator::generate();
 $config = ['host' => $host, 'setup_code_hash' => hash('sha256', $code), 'allowed_ips' => $addresses];
 umask(0177);
-file_put_contents($path, "<?php\n\nreturn " . var_export($config, true) . ";\n");
+if (file_put_contents($folder . '/config.php', "<?php\n\nreturn " . var_export($config, true) . ";\n") === false) {
+    fail('The file config.php could not be written.');
+}
 
-echo "\nConfiguration saved.\nSetup code (shown once): $code\n";
+echo "\nUpload this folder: dist/wp-user-admin\nSetup code (shown once): $code\n";

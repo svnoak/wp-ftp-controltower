@@ -6,6 +6,7 @@ function makeConfigCopy(): string
     $directory = sys_get_temp_dir() . '/make-config-' . bin2hex(random_bytes(6));
     mkdir($directory, 0700);
     exec('cp -R ' . escapeshellarg(dirname(__DIR__)) . '/. ' . escapeshellarg($directory));
+    exec('rm -rf ' . escapeshellarg($directory . '/dist') . ' ' . escapeshellarg($directory . '/config.php'));
     return $directory;
 }
 
@@ -32,58 +33,39 @@ function makeConfigRejects(string $input, string $label): void
     $directory = makeConfigCopy();
     try {
         [, $status] = makeConfigRun($directory, $input);
-        assertTrue_nonzero($status, $label);
-        assertSameValue(false, is_file($directory . '/config.php'), $label . ' wrote no config');
+        assertTrueValue($status !== 0, $label . ' exits with an error');
+        assertSameValue(false, file_exists($directory . '/dist'), $label . ' left no dist folder');
     } finally {
         makeConfigRemove($directory);
     }
 }
 
-function assertTrue_nonzero(int $status, string $label): void
-{
-    if ($status === 0) {
-        throw new Exception($label . ' expected a non-zero exit status');
-    }
-}
-
-function makeConfigEntropyBits(string $code): float
-{
-    $plain = str_replace('-', '', $code);
-    if (preg_match('/^[0-9a-fA-F]+$/', $plain)) {
-        return strlen($plain) * 4;
-    }
-    if (preg_match('/^[A-Za-z2-7]+$/', $plain)) {
-        return strlen($plain) * 5;
-    }
-    return strlen($plain) * 6;
-}
-
 return [
-    'writes a config that the access policy accepts, and prints a strong setup code' => function () {
+    'creates the upload folder with a config and prints a setup code of three words and a number' => function () {
         $directory = makeConfigCopy();
         try {
             [$output, $status] = makeConfigRun($directory, "admin.example.org\n192.0.2.10\n");
             assertSameValue(0, $status, 'exit status: ' . $output);
-            $path = $directory . '/config.php';
+            $folder = $directory . '/dist/wp-user-admin';
+            $path = $folder . '/config.php';
             assertTrueValue(is_file($path), 'config.php exists');
             assertSameValue(0600, fileperms($path) & 0777, 'mode');
+            $entries = array_values(array_diff(scandir($folder), ['.', '..']));
+            sort($entries);
+            assertSameValue(['.htaccess', 'assets', 'config.php', 'index.php', 'lib', 'src'], $entries, 'entries');
+            assertTrueValue(is_file($folder . '/lib/wordlist/words.php'), 'nested file arrives');
+            assertSameValue(false, file_exists($directory . '/config.php'), 'project root has no config.php');
+            assertTrueValue(strpos($output, 'dist/wp-user-admin') !== false, 'output names the folder');
             $config = require $path;
             assertSameValue('admin.example.org', $config['host'], 'host');
             assertSameValue(['192.0.2.10'], $config['allowed_ips'], 'allowed_ips');
             $server = ['HTTPS' => 'on', 'HTTP_HOST' => 'admin.example.org', 'REMOTE_ADDR' => '192.0.2.10'];
             assertSameValue(null, AccessPolicy::refusal($config, $server), 'policy accepts');
 
-            $code = null;
-            foreach (preg_split('/\s+/', $output) as $token) {
-                if (strlen($token) >= 16 && AccessPolicy::setupCodeIsValid($config, $token)) {
-                    $code = $token;
-                }
-            }
-            assertTrueValue($code !== null, 'the output contains a valid setup code');
-            assertTrueValue(makeConfigEntropyBits($code) >= 128, 'at least 128 bits');
-            $contents = file_get_contents($path);
-            assertSameValue(false, strpos($contents, $code) !== false, 'code is not in the file');
-            assertSameValue(false, strpos($contents, str_replace('-', '', $code)) !== false, 'plain code is not in the file');
+            assertSameValue(1, preg_match('/[A-Z][a-z]+-[A-Z][a-z]+-[A-Z][a-z]+-\d{4}/', $output, $match), 'output has a setup code');
+            $code = $match[0];
+            assertTrueValue(AccessPolicy::setupCodeIsValid($config, $code), 'the setup code is valid');
+            assertSameValue(false, strpos(file_get_contents($path), $code) !== false, 'code is not in the file');
         } finally {
             makeConfigRemove($directory);
         }
@@ -94,7 +76,7 @@ return [
         try {
             [$output, $status] = makeConfigRun($directory, "admin.example.org\n\n");
             assertSameValue(0, $status, 'exit status: ' . $output);
-            $config = require $directory . '/config.php';
+            $config = require $directory . '/dist/wp-user-admin/config.php';
             assertSameValue([], $config['allowed_ips']);
         } finally {
             makeConfigRemove($directory);
@@ -116,14 +98,16 @@ return [
         makeConfigRejects("admin.example.org\nnot-an-ip\n", 'text');
     },
 
-    'does not overwrite an existing config' => function () {
+    'stops when the dist folder exists' => function () {
         $directory = makeConfigCopy();
         try {
-            $original = "<?php return ['host' => 'kept.example.org'];\n";
-            file_put_contents($directory . '/config.php', $original);
-            [, $status] = makeConfigRun($directory, "admin.example.org\n192.0.2.10\n");
-            assertTrue_nonzero($status, 'existing config');
-            assertSameValue($original, file_get_contents($directory . '/config.php'), 'config.php unchanged');
+            mkdir($directory . '/dist/wp-user-admin', 0755, true);
+            $marker = $directory . '/dist/wp-user-admin/marker.txt';
+            file_put_contents($marker, 'kept');
+            [$output, $status] = makeConfigRun($directory, "admin.example.org\n192.0.2.10\n");
+            assertTrueValue($status !== 0, 'existing dist' . ' exits with an error');
+            assertSameValue('kept', file_get_contents($marker), 'marker unchanged');
+            assertTrueValue(stripos($output, 'delete dist') !== false, 'error says to delete dist: ' . $output);
         } finally {
             makeConfigRemove($directory);
         }
@@ -152,7 +136,7 @@ return [
             $context = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 5]]);
             $body = file_get_contents('http://127.0.0.1:' . $port . '/bin/make-config.php', false, $context);
             assertSameValue('', $body, 'response body');
-            assertSameValue(false, is_file($directory . '/config.php'), 'wrote no config');
+            assertSameValue(false, file_exists($directory . '/dist'), 'left no dist folder');
         } finally {
             if (is_resource($process)) {
                 proc_terminate($process);

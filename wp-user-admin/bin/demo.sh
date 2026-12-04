@@ -92,14 +92,14 @@ install_site() { # site folder
 }
 
 install_tool() {
-  local tool_dir=/var/www/html/wp-user-admin item
-  docker exec "$WEB" mkdir -p "$tool_dir" /tmp/make-config/bin || return 1
+  local build=/tmp/make-config item
+  docker exec "$WEB" mkdir -p "$build/bin" || return 1
   for item in index.php .htaccess src lib assets; do
-    docker cp "$TOOL_DIR/$item" "$WEB:$tool_dir/" || return 1
+    docker cp "$TOOL_DIR/$item" "$WEB:$build/" || return 1
   done
-  docker cp "$TOOL_DIR/bin/make-config.php" "$WEB:/tmp/make-config/bin/" || return 1
-  SETUP_LINE="$(printf 'localhost:%s\n\n' "$PORT" | docker exec -i "$WEB" php /tmp/make-config/bin/make-config.php | grep 'Setup code')" || return 1
-  docker exec "$WEB" sh -c "mv /tmp/make-config/config.php $tool_dir/config.php && rm -rf /tmp/make-config && chown -R www-data:www-data $tool_dir" || return 1
+  docker cp "$TOOL_DIR/bin/make-config.php" "$WEB:$build/bin/" || return 1
+  SETUP_LINE="$(printf 'localhost:%s\n\n' "$PORT" | docker exec -i "$WEB" php "$build/bin/make-config.php" | grep 'Setup code')" || return 1
+  docker exec "$WEB" sh -c "mv $build/dist/wp-user-admin /var/www/html/wp-user-admin && rm -rf $build && chown -R www-data:www-data /var/www/html/wp-user-admin" || return 1
 }
 
 start_demo() {

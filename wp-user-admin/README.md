@@ -48,8 +48,8 @@ The entries stay in data/changelog.php. If the tool cannot write that file, it r
 ## If you lose a passkey
 
 1. Ask another administrator to remove you and invite you again.
-2. If no administrator can log in, delete data/admins.php and config.php on the server. Delete config.php on your computer too.
-3. Repeat steps 3 to 5 of the [installation guide](../docs/install.md) with a new setup code. Upload only config.php.
+2. If no administrator can log in, delete data/admins.php and config.php on the server. Delete the folder dist on your computer.
+3. Repeat steps 3 to 5 of the [installation guide](../docs/install.md).
 
 ## Limits
 

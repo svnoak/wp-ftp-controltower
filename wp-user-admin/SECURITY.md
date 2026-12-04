@@ -15,7 +15,7 @@ administrator's browser
 | Who | What they could try | What stops them |
 |---|---|---|
 | An anonymous visitor | Open the tool and reset passwords or add users | A passkey and an optional IP address list |
-| A person who finds the setup page first | Register a passkey | A 128-bit setup code, valid only while data/admins.php does not exist |
+| A person who finds the setup page first | Register a passkey | A random setup code with about 52 bits, valid only while data/admins.php does not exist |
 | A person who knows a colleague's name | Join as an administrator | An invite code that works once, within 48 hours, and an invite that needs an administrator's passkey |
 | A script on another site | Send requests to the tool | The tool's own subdomain, a strict cookie and a CSRF token |
 | A site owner with hostile data in their site | Run code through site data | wp-config.php is read as text and never run; output is escaped; database queries are prepared; local file loading is off |

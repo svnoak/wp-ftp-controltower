@@ -1,3 +1,4 @@
 /config.php
 /data/
 .DS_Store
+/dist/

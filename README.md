@@ -24,8 +24,8 @@ You can invite colleagues, and a change log shows who changed what.
 You need PHP 8.0 or later, a subdomain with HTTPS, and FTP access.
 
 1. Create a subdomain that points to the folder `wp-user-admin` next to your sites.
-2. Create the configuration on your computer.
-3. Upload the files by FTP.
+2. Run one command on your computer. It creates the folder to upload.
+3. Upload that folder by FTP.
 4. Open the subdomain and register your passkey.
 
 The **[installation guide](docs/install.md)** explains each step. It also covers updates and common problems.
