@@ -49,10 +49,8 @@ The command creates the folder `dist/wp-user-admin` with everything that the ser
 
 ## 4. Upload the folder
 
-Warning: Keep the files inside their folder. If you put them directly into `public_html`, they can replace the files of your main site.
-
-1. In your FTP client, open `public_html` on the server.
-2. Upload the folder `dist/wp-user-admin` into it.
+1. Copy the folder `wp-user-admin` that was created in the folder `dist`.
+2. Add it to `public_html` on your FTP server.
 3. Turn on the display of hidden files. Check that the file `.htaccess` is in the folder on the server. It protects the tool.
 
 The server then has the folder `public_html/wp-user-admin`.
