@@ -27,6 +27,10 @@ You need PHP 8.0 or later, a subdomain with HTTPS, and FTP access. Follow the [s
 
 WP FTP Userdesk can change the users of every site it finds. Read the [security notes](wp-user-admin/SECURITY.md) before you install it.
 
+## Licence
+
+[MIT](LICENSE). The parts under Credits keep their own licences.
+
 ## Credits
 
 - [WebAuthn](https://github.com/lbuchs/WebAuthn) by Lukas Buchs, MIT licence
