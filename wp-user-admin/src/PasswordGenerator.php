@@ -2,15 +2,16 @@
 
 class PasswordGenerator
 {
-    private const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-    private const LENGTH = 20;
+    private const WORD_COUNT = 3;
 
     public static function generate(): string
     {
-        $password = '';
-        for ($i = 0; $i < self::LENGTH; $i++) {
-            $password .= self::ALPHABET[random_int(0, strlen(self::ALPHABET) - 1)];
+        $words = require dirname(__DIR__) . '/lib/wordlist/words.php';
+        $parts = [];
+        for ($i = 0; $i < self::WORD_COUNT; $i++) {
+            $parts[] = ucfirst($words[random_int(0, count($words) - 1)]);
         }
-        return $password;
+        $parts[] = random_int(1000, 9999);
+        return implode('-', $parts);
     }
 }

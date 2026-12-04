@@ -13,9 +13,13 @@ return [
         assertSameValue($hash, PortableHash::withSetting('correct horse', substr($hash, 0, 12)));
     },
 
-    'generate returns 20 letters and digits that differ between calls' => function () {
+    'generate returns three words from the wordlist and a number that differ between calls' => function () {
         $first = PasswordGenerator::generate();
-        assertSameValue(1, preg_match('/^[A-Za-z0-9]{20}$/', $first), 'format');
+        assertSameValue(1, preg_match('/^([A-Z][a-z]+)-([A-Z][a-z]+)-([A-Z][a-z]+)-([1-9][0-9]{3})$/', $first, $parts), 'format');
+        $words = require __DIR__ . '/../lib/wordlist/words.php';
+        for ($index = 1; $index <= 3; $index++) {
+            assertTrueValue(in_array(strtolower($parts[$index]), $words, true), 'word ' . $index . ' is in the wordlist');
+        }
         assertTrueValue($first !== PasswordGenerator::generate(), 'two passwords differ');
     },
 ];
