@@ -1,0 +1,5 @@
+Options -Indexes
+
+RewriteEngine On
+RewriteRule ^(src|lib|data|bin|tests|e2e)(/|$) - [R=404,L]
+RewriteRule (^|/)(error_log|README\.md|SECURITY\.md)$ - [NC,R=404,L]
