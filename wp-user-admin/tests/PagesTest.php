@@ -77,12 +77,17 @@ function pagesEnvironment(): array
     return PagesRegistry::$environment;
 }
 
-// Options: allowedIps, noConfig, configSource.
+// Options: allowedIps, noConfig, configSource, emptyPublic.
 function pagesStart(array $options = []): array
 {
     pagesEnvironment();
     $number = ++PagesRegistry::$environment['counter'];
-    $directory = PagesRegistry::$environment['public'] . '/tool-' . $number;
+    $publicFolder = PagesRegistry::$environment['public'];
+    if (!empty($options['emptyPublic'])) {
+        $publicFolder = PagesRegistry::$environment['root'] . '/empty-' . $number;
+        mkdir($publicFolder, 0700);
+    }
+    $directory = $publicFolder . '/tool-' . $number;
     mkdir($directory, 0700);
     exec('cp -R ' . escapeshellarg(dirname(__DIR__)) . '/. ' . escapeshellarg($directory));
     exec('rm -rf ' . escapeshellarg($directory . '/config.php') . ' ' . escapeshellarg($directory . '/data'));
@@ -318,6 +323,7 @@ function pagesAssertHeaders(array $response, string $label): void
     $policy = $header('Content-Security-Policy');
     assertContainsText("default-src 'none'", $policy, $label . ' CSP default-src');
     assertContainsText("frame-ancestors 'none'", $policy, $label . ' CSP frame-ancestors');
+    assertContainsText("font-src 'self'", $policy, $label . ' CSP font-src');
     assertSameValue(false, stripos($policy, 'unsafe-inline') !== false, $label . ' CSP has no unsafe-inline');
     assertSameValue([], $response['headers']['strict-transport-security'] ?? [], $label . ' has no Strict-Transport-Security on localhost');
 }
@@ -1350,4 +1356,177 @@ return [
             assertSameValue(['Zed', 'Yan'], array_column($store->invites(time()), 'name'), 'invites unchanged');
         });
     },
+
+    'the layout has one header with navigation and the current page marked' => function () {
+        pagesLoggedIn(function ($client) {
+            $pages = [
+                '/' => 'Sites',
+                '/?site=main' => 'Sites',
+                '/?page=admins' => 'Administrators',
+                '/?page=log' => 'Change log',
+            ];
+            foreach ($pages as $path => $current) {
+                $body = $client->get($path)['body'];
+                assertSameValue(1, substr_count($body, '</header>'), $path . ' header count');
+                $header = substr($body, 0, (int) strpos($body, '</header>'));
+                assertSameValue(1, preg_match('#<nav\b.*</nav>#s', $header, $nav), $path . ' the header holds a nav');
+                $links = [];
+                preg_match_all('#<a\b([^>]*)>(?:<svg\b.*?</svg>)?<span>([^<]*)</span></a>#s', $nav[0], $found, PREG_SET_ORDER);
+                foreach ($found as $link) {
+                    $links[trim($link[2])] = $link[1];
+                }
+                foreach (['Sites' => './', 'Administrators' => '?page=admins', 'Change log' => '?page=log'] as $text => $href) {
+                    assertTrueValue(isset($links[$text]), $path . ' has the link ' . $text);
+                    assertContainsText('href="' . $href . '"', $links[$text], $path . ' ' . $text . ' address');
+                }
+                assertSameValue(1, substr_count($header, 'aria-current="page"'), $path . ' one current link');
+                foreach ($links as $text => $attributes) {
+                    assertSameValue($text === $current, strpos($attributes, 'aria-current="page"') !== false, $path . ' current mark on ' . $text);
+                }
+                assertContainsText('value="logout"', $header, $path . ' logout in the header');
+                assertTrueValue(strpos($body, '<h1') > strpos($body, '</header>'), $path . ' the title follows the header');
+            }
+        });
+    },
+
+    'the login, setup and refusal pages have no navigation' => function () {
+        pagesWithApp([], function ($app) {
+            $client = new PagesClient($app);
+            $responses = ['setup page' => $client->get('/')];
+            pagesRegister($client, $app);
+            $responses['login page'] = (new PagesClient($app))->get('/');
+            $responses['refusal'] = $client->get('/', ['Host' => 'evil.example']);
+            foreach ($responses as $label => $response) {
+                assertSameValue(false, strpos($response['body'], '<nav') !== false, $label . ' has no nav');
+                assertSameValue(false, strpos($response['body'], 'value="logout"') !== false, $label . ' has no logout');
+            }
+        });
+    },
+
+    'asset addresses carry a version' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            $body = $client->get('/?page=admins')['body'];
+            foreach (['style.css' => 'href', 'passkey.js' => 'src'] as $file => $attribute) {
+                assertSameValue(1, preg_match('#' . $attribute . '="assets/' . preg_quote($file, '#') . '\?v=(\d+)"#', $body, $match), $file . ' has a version');
+                assertSameValue((string) filemtime($app['dir'] . '/assets/' . $file), $match[1], $file . ' version');
+            }
+        });
+    },
+
+    'the font files are served' => function () {
+        pagesWithApp([], function ($app) {
+            $client = new PagesClient($app);
+            foreach (['inter-latin-wght-normal.woff2', 'inter-latin-ext-wght-normal.woff2'] as $file) {
+                $response = $client->get('/assets/fonts/' . $file);
+                assertSameValue(200, $response['status'], $file . ' status');
+                assertSameValue('wOF2', substr($response['body'], 0, 4), $file . ' starts with wOF2');
+            }
+            foreach (['LICENSE-inter.txt'] as $file) {
+                $response = $client->get('/assets/fonts/' . $file);
+                assertSameValue(200, $response['status'], $file . ' status');
+                assertContainsText('SIL OPEN FONT LICENSE', $response['body'], $file . ' licence');
+            }
+        });
+    },
+
+    'the site list renders strips with a state' => function () {
+        pagesLoggedIn(function ($client) {
+            $body = $client->get('/')['body'];
+            assertSameValue(1, preg_match_all('/<ul[^>]*\bdata-filter\b[^>]*>/', $body), 'one list with data-filter');
+            $stripCount = preg_match_all('#<li class="strip" data-state="(\w+)">(.*?)</li>#s', $body, $strips, PREG_SET_ORDER);
+            assertSameValue(1, preg_match('/<[^>]*\bdata-filter-count\b[^>]*>\s*(\d+) sites?\s*</', $body, $count), 'the site count');
+            assertSameValue((int) $count[1], $stripCount, 'the count equals the number of strips');
+            $states = [];
+            foreach ($strips as [$whole, $state, $content]) {
+                foreach (['main', 'broken', 'unreachable'] as $name) {
+                    if (strpos($content, 'href="?site=' . $name . '"') !== false) {
+                        $states[$name] = [$state, strpos($content, 'The settings file wp-config.php was not found.') !== false];
+                    }
+                }
+            }
+            ksort($states);
+            assertSameValue(['broken' => ['problem', true], 'main' => ['ok', false], 'unreachable' => ['ok', false]], $states, 'strip state and problem text by site');
+            assertContainsText('assets/filter.js', $body, 'filter script');
+            assertSameValue(0, preg_match('/type="search"/', $body), 'no search field in the HTML');
+        });
+    },
+
+    'the site list tells what to do when no site exists' => function () {
+        pagesLoggedIn(function ($client) {
+            $body = $client->get('/')['body'];
+            assertContainsText('No WordPress site was found.', $body, 'empty state');
+            assertSameValue(false, strpos($body, 'data-filter') !== false, 'no data-filter list');
+        }, ['emptyPublic' => true]);
+    },
+
+    'a reset link names its user' => function () {
+        pagesLoggedIn(function ($client, $token, $app, $environment) {
+            $body = pagesDecoded($client->get('/?site=main'));
+            $id = $environment['aliceId'];
+            assertSameValue(1, preg_match('#<a[^>]*href="\?site=main&reset=' . $id . '"[^>]*>Reset password<span class="visually-hidden"> for alice</span></a>#', $body), 'the reset link of alice');
+        });
+    },
+
+    'the user list is ready for the filter and for a phone' => function () {
+        pagesLoggedIn(function ($client) {
+            $body = $client->get('/?site=main')['body'];
+            assertSameValue(1, preg_match('/<tbody[^>]*\bdata-filter\b[^>]*>(.*?)<\/tbody>/s', $body, $tbody), 'the tbody has data-filter');
+            $rows = preg_match_all('/<tr[ >]/', $tbody[1]);
+            assertSameValue(1, preg_match('/<[^>]*\bdata-filter-count\b[^>]*>\s*(\d+) users?\s*</', $body, $count), 'the user count');
+            assertSameValue($rows, (int) $count[1], 'the count equals the number of rows');
+            foreach (['Name', 'Login', 'Email', 'Role'] as $label) {
+                assertContainsText('<td data-label="' . $label . '"', $tbody[1], 'cell ' . $label);
+            }
+            assertContainsText('assets/filter.js', $body, 'filter script');
+        });
+    },
+
+    'the users page links back to the site list' => function () {
+        pagesLoggedIn(function ($client) {
+            $body = $client->get('/?site=main')['body'];
+            assertSameValue(1, preg_match('/<main[^>]*>(.*?)<\/main>/s', $body, $main), 'main element');
+            assertSameValue(1, preg_match('/<a[^>]*href="\.\/"[^>]*>(?:<svg\b.*?<\/svg>)?All sites<\/a>/s', $main[1]), 'link to the site list');
+        });
+    },
+
+    'a site without users tells what to do' => function () {
+        pagesLoggedIn(function ($client) {
+            pagesExtraSite('nousers', function ($fixture) {
+            });
+            $body = $client->get('/?site=nousers')['body'];
+            assertContainsText('This site has no users. Use the form below to add one.', $body, 'empty state');
+            assertSameValue(false, strpos($body, 'data-filter') !== false, 'no data-filter');
+        });
+    },
+
+    'the password page offers a copy target' => function () {
+        pagesLoggedIn(function ($client, $token, $app, $environment) {
+            $response = $client->post('/', ['action' => 'reset-password', 'site' => 'main', 'user' => $environment['aliceId'], 'csrf_token' => $token]);
+            $body = $response['body'];
+            assertSameValue(1, preg_match('/<p class="password" data-copy>\s*<code id="new-password">[^<]+<\/code>\s*<\/p>/', $body), 'the copy target wraps the password');
+            assertContainsText('assets/copy.js', $body, 'copy script');
+            assertSameValue(0, preg_match('/<button[^>]*>\s*Copy/i', $body), 'no Copy button in the HTML');
+        });
+    },
+
+    'the administrators page marks Remove as dangerous' => function () {
+        pagesWithTwoAdmins(function ($app, $store, $alice, $bob) {
+            $bobId = $store->admins()[1]['id'];
+            $body = pagesDecoded($alice['client']->get('/?page=admins'));
+            assertSameValue(1, preg_match('/<a(?=[^>]*class="danger")(?=[^>]*href="\?page=admins&remove=' . $bobId . '")[^>]*>Remove<\/a>/', $body), 'the Remove link is dangerous');
+            assertSameValue(1, preg_match('/<p[^>]*\bdata-copy\b[^>]*>\s*<code id="invite-code">/', $body), 'the invite code paragraph has data-copy');
+            foreach (['assets/copy.js', 'assets/passkey.js'] as $script) {
+                assertContainsText($script, $body, $script);
+            }
+        });
+    },
+
+    'the removal confirmation has a danger button' => function () {
+        pagesWithTwoAdmins(function ($app, $store, $alice, $bob) {
+            $bobId = $store->admins()[1]['id'];
+            $body = $alice['client']->get('/?page=admins&remove=' . $bobId)['body'];
+            assertSameValue(1, preg_match('/<button(?=[^>]*class="danger")(?=[^>]*type="submit")[^>]*>Remove<\/button>/', $body), 'the submit button is dangerous');
+        });
+    },
+
 ];
