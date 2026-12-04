@@ -43,7 +43,7 @@ In this guide, the sites are in `public_html` and the subdomain is `users.exampl
 
 3. Enter the subdomain without `https://`, for example `users.example.org`.
 4. Enter the IP addresses that may open the tool. To allow every address, leave the line empty.
-5. Write down the setup code, for example `Gladly-Giddily-Copier-5838`. The terminal shows it once.
+5. Write down the setup code, for example `Gladly-Copier-5838`. The terminal shows it once.
 
 The command creates the folder `dist/wp-user-admin` with everything that the server needs.
 

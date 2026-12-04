@@ -41,7 +41,7 @@ function makeConfigRejects(string $input, string $label): void
 }
 
 return [
-    'creates the upload folder with a config and prints a setup code of three words and a number' => function () {
+    'creates the upload folder with a config and prints a setup code of two words and a number' => function () {
         $directory = makeConfigCopy();
         try {
             [$output, $status] = makeConfigRun($directory, "admin.example.org\n192.0.2.10\n");
@@ -62,8 +62,9 @@ return [
             $server = ['HTTPS' => 'on', 'HTTP_HOST' => 'admin.example.org', 'REMOTE_ADDR' => '192.0.2.10'];
             assertSameValue(null, AccessPolicy::refusal($config, $server), 'policy accepts');
 
-            assertSameValue(1, preg_match('/[A-Z][a-z]+-[A-Z][a-z]+-[A-Z][a-z]+-\d{4}/', $output, $match), 'output has a setup code');
-            $code = $match[0];
+            assertSameValue(1, preg_match('/Setup code \(shown once\): (.+)$/m', $output, $match), 'output has a setup code');
+            $code = $match[1];
+            assertSameValue(1, preg_match('/^[A-Z][a-z]+-[A-Z][a-z]+-\d{4}$/', $code), 'setup code has two words and a number: ' . $code);
             assertTrueValue(AccessPolicy::setupCodeIsValid($config, $code), 'the setup code is valid');
             assertSameValue(false, strpos(file_get_contents($path), $code) !== false, 'code is not in the file');
         } finally {

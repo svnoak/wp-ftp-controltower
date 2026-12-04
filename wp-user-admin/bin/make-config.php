@@ -58,7 +58,7 @@ foreach (['assets', 'lib', 'src'] as $directory) {
     copyTool($root . '/' . $directory, $folder . '/' . $directory);
 }
 
-$code = PasswordGenerator::generate();
+$code = PasswordGenerator::generate(2);
 $config = ['host' => $host, 'setup_code_hash' => hash('sha256', $code), 'allowed_ips' => $addresses];
 umask(0177);
 if (file_put_contents($folder . '/config.php', "<?php\n\nreturn " . var_export($config, true) . ";\n") === false) {
