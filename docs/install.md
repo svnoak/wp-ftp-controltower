@@ -1,0 +1,104 @@
+# Install WP FTP Userdesk
+
+This guide takes about 15 minutes. You use your hosting panel, an FTP client and a terminal.
+
+## Before you start
+
+You need:
+
+- A hosting account with PHP 8.0 or later, and Apache or a server that reads `.htaccess` files.
+- The WordPress sites in the same account. The tool finds sites up to two folders below the folder that holds it.
+- FTP access, and a subdomain that you can create.
+- PHP or Docker on your own computer, for step 3.
+- A device that supports passkeys, for example a phone or a laptop with a fingerprint reader.
+
+In this guide, the sites are in `public_html` and the subdomain is `users.example.org`. Replace both with your own.
+
+## 1. Download the tool
+
+1. Open the [project page](https://github.com/svnoak/wp-ftp-userdesk).
+2. Choose **Code**, then **Download ZIP**.
+3. Unpack the file. The folder `wp-user-admin` holds the tool.
+
+## 2. Create the subdomain
+
+1. In your hosting panel, create the subdomain `users.example.org`.
+2. Set its folder (often called the document root) to `public_html/wp-user-admin`.
+3. Turn on HTTPS for the subdomain. The tool refuses to open without it.
+
+## 3. Create the configuration
+
+1. Open a terminal in the folder `wp-user-admin` on your computer.
+2. If you have PHP, run:
+
+   ```
+   php bin/make-config.php
+   ```
+
+   If you have Docker, run:
+
+   ```
+   docker run --rm -it -u "$(id -u):$(id -g)" -v "$PWD:/tool" php:8.3-cli php /tool/bin/make-config.php
+   ```
+
+3. Enter the subdomain without `https://`, for example `users.example.org`.
+4. Enter the IP addresses that may open the tool. To allow every address, leave the line empty.
+5. Copy the setup code. The terminal shows it once.
+
+The command creates the file `config.php`.
+
+## 4. Upload the files
+
+1. In your FTP client, turn on the display of hidden files. The file `.htaccess` is hidden on many computers.
+2. Create the folder `public_html/wp-user-admin` on the server.
+3. Upload these items into it:
+
+   ```
+   .htaccess
+   index.php
+   config.php
+   assets
+   lib
+   src
+   ```
+
+Leave out `bin`, `tests` and `e2e`. The server does not need them.
+
+## 5. Register your passkey
+
+1. Open `https://users.example.org` in a browser.
+2. Enter your name and the setup code.
+3. Choose **Register a passkey** and follow your browser.
+4. Log in with your passkey. The tool lists your sites.
+
+You are the first administrator. To add a colleague, open **Administrators** and create an invitation.
+
+## 6. Check that the tool is protected
+
+Open each address. It must show an error or an empty page:
+
+- `https://users.example.org/config.php`
+- `https://users.example.org/src/WpConfig.php`
+- `https://users.example.org/data/admins.php`
+- `https://users.example.org/data/changelog.php`
+
+Then open the tool under your main domain, for example `https://example.org/wp-user-admin/`. It must show a refusal.
+
+If an address shows code or data, delete the folder `wp-user-admin` from the server. Then ask your host whether it supports `.htaccess` files.
+
+## Update the tool
+
+1. Download the new version.
+2. Upload `.htaccess`, `index.php`, `assets`, `lib` and `src` again, and replace the old files.
+3. Keep `config.php` and the folder `data` on the server. They hold your settings and administrators.
+
+## If something does not work
+
+| What you see | What to do |
+|---|---|
+| The tool is not set up | Upload `config.php` to the same folder as `index.php`. |
+| Open this tool over a secure HTTPS connection | Turn on HTTPS for the subdomain, and open the address with `https://`. |
+| This address is not allowed to open the tool | Open the exact subdomain from step 3. To change it, delete `config.php` on your computer, repeat step 3 and upload the new file. |
+| Your IP address is not allowed | Delete `config.php` on your computer, repeat step 3 with your current IP address and upload the new file. |
+| The administrator file could not be written | In your hosting panel, allow PHP to write to the folder `wp-user-admin`. |
+| A site is missing | Check that the site is at most two folders below `public_html`. Some hosts separate the site folders, and the tool cannot read them there. |
