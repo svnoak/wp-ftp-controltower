@@ -2,6 +2,8 @@
 
 class ChangeLog
 {
+    public const MAXIMUM_ENTRIES = 2000;
+
     private string $path;
 
     public function __construct(string $path)
@@ -26,11 +28,27 @@ class ChangeLog
             ['time' => $time, 'admin' => $admin, 'action' => $action, 'site' => $site, 'login' => $login],
             JSON_INVALID_UTF8_SUBSTITUTE
         ) . "\n";
+        fseek($handle, 0, SEEK_END);
         $written = fwrite($handle, $line);
+        $this->trim($handle);
         fclose($handle);
         if ($written !== strlen($line)) {
             throw new RuntimeException('The change log could not be written.');
         }
+    }
+
+    private function trim($handle): void
+    {
+        rewind($handle);
+        $lines = explode("\n", rtrim(stream_get_contents($handle), "\n"));
+        if (count($lines) - 1 <= self::MAXIMUM_ENTRIES) {
+            return;
+        }
+        $kept = array_slice($lines, -self::MAXIMUM_ENTRIES);
+        rewind($handle);
+        ftruncate($handle, 0);
+        fwrite($handle, AdminStore::GUARD . implode("\n", $kept) . "\n");
+        fflush($handle);
     }
 
     public function newest(int $limit): array
@@ -49,7 +67,7 @@ class ChangeLog
         if (!is_dir($directory) && !@mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException('The change log folder could not be created.');
         }
-        $handle = @fopen($this->path, 'a');
+        $handle = @fopen($this->path, 'c+');
         if ($handle === false || !flock($handle, LOCK_EX)) {
             throw new RuntimeException('The change log could not be opened.');
         }

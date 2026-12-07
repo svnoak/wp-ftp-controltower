@@ -85,7 +85,7 @@ The tool can check all your sites each night. You can skip this section. The too
 2. Add a job that runs once a day, with this command:
 
    ```
-   /usr/local/bin/php /home/user/public_html/wp-ftp-controltower/bin/check-all.php >> /home/user/check.log 2>&1
+   /usr/local/bin/php /home/user/public_html/wp-ftp-controltower/bin/check-all.php > /home/user/check.log 2>&1
    ```
 
 3. Replace the paths with your own. The PHP path differs per host. Your hosting panel shows it.

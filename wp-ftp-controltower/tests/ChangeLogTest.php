@@ -62,4 +62,26 @@ return [
         }
         throw new Exception('expected a RuntimeException');
     },
+
+    'the change log keeps only the newest entries' => function () {
+        $path = temporaryTestFolder() . '/changes.log.php';
+        $log = new ChangeLog($path);
+        $total = ChangeLog::MAXIMUM_ENTRIES + 5;
+        for ($number = 0; $number < $total; $number++) {
+            $log->append($number, 'Alice', 'a' . $number);
+        }
+        $lines = explode("\n", rtrim(file_get_contents($path), "\n"));
+        assertSameValue(rtrim(AdminStore::GUARD, "\n"), $lines[0], 'guard line');
+        assertSameValue(ChangeLog::MAXIMUM_ENTRIES, count($lines) - 1, 'entry line count');
+        assertSameValue('a5', json_decode($lines[1], true)['action'], 'oldest kept entry');
+        assertSameValue('a' . ($total - 1), $log->newest(1)[0]['action'], 'newest entry');
+    },
+
+    'trimming keeps the file readable by the existing reader' => function () {
+        $log = new ChangeLog(temporaryTestFolder() . '/changes.log.php');
+        for ($number = 0; $number < ChangeLog::MAXIMUM_ENTRIES + 5; $number++) {
+            $log->append($number, 'Alice', 'a' . $number);
+        }
+        assertSameValue(ChangeLog::MAXIMUM_ENTRIES, count($log->newest(ChangeLog::MAXIMUM_ENTRIES + 10)), 'entries');
+    },
 ];
