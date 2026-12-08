@@ -458,6 +458,21 @@ function pagesSavedResults(bool $partial = false): array
     ];
 }
 
+function pagesAcceptFields(string $token, array $changes = []): array
+{
+    return $changes + ['action' => 'accept-risk', 'site' => 'main', 'key' => 'salts', 'scope' => 'site', 'reason' => 'Blocked by Cloudflare', 'csrf_token' => $token];
+}
+
+function pagesAcceptedFor(array $app, string $site = 'main'): array
+{
+    return (new AcceptedRisks($app['dir'] . '/data'))->forSite($site);
+}
+
+function pagesSavedForAccepting(array $app): void
+{
+    pagesSaveSite($app, 'main', time() - 60, 1, pagesSavedResults());
+}
+
 return [
     'without a passkey the home page is the setup page' => function () {
         pagesWithApp([], function ($app) {
@@ -2119,6 +2134,116 @@ return [
         });
     },
 
+    'a warning has an accept risk form' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [new CheckResult('autoload_size', 'warning', 2097152, 'Remove unused plugins.')]);
+            $body = $client->get('/?site=main&tab=health')['body'];
+            preg_match('/<form[^>]*method="post"[^>]*>(?:(?!<\/form>).)*name="action" value="accept-risk"(?:(?!<\/form>).)*<\/form>/s', $body, $form);
+            assertSameValue(1, count($form), 'accept form');
+            $html = $form[0];
+            assertSameValue(1, preg_match('/<input[^>]*type="hidden"[^>]*name="site"[^>]*value="main"/', $html), 'hidden site');
+            assertSameValue(1, preg_match('/<input[^>]*type="hidden"[^>]*name="key"[^>]*value="autoload_size"/', $html), 'hidden key');
+            assertSameValue(1, preg_match('/<input[^>]*type="hidden"[^>]*name="csrf_token"/', $html), 'hidden csrf token');
+            assertSameValue(1, preg_match('/<input[^>]*type="text"[^>]*name="reason"[^>]*required|<input[^>]*name="reason"[^>]*type="text"[^>]*required/', $html), 'required reason input');
+            assertSameValue(1, preg_match('/<label[^>]*>[^<]*reason[^<]*<\/label>/i', $html), 'reason label');
+            assertSameValue(1, preg_match('/<input[^>]*type="radio"[^>]*name="scope"[^>]*value="site"[^>]*checked|<input[^>]*name="scope"[^>]*value="site"[^>]*checked/', $html), 'site scope checked');
+            assertSameValue(1, preg_match('/<input[^>]*type="radio"[^>]*name="scope"[^>]*value="all"(?![^>]*checked)/', $html), 'all scope');
+            assertContainsText('Also applies to sites added later.', $html, 'all scope note');
+            assertSameValue(1, preg_match('/<button[^>]*>\s*Accept risk\s*<\/button>/', $html), 'accept button');
+        });
+    },
+
+    'ok and unknown results have no accept form' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [
+                new CheckResult('salts', 'ok', null, 'Salts fine.'),
+                new CheckResult('revisions', 'unknown', null, 'Not checked.'),
+            ]);
+            $body = $client->get('/?site=main&tab=health')['body'];
+            assertSameValue(false, strpos($body, 'accept-risk') !== false, 'no accept action');
+            assertSameValue(false, strpos($body, 'Accept risk') !== false, 'no accept button');
+        });
+    },
+
+    'an accepted finding moves to accepted risks' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [
+                new CheckResult('autoload_size', 'warning', 2097152, 'Remove unused plugins.'),
+                new CheckResult('salts', 'problem', null, 'Bad salts.'),
+            ]);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept('autoload_size', 'site', 'main', 'Needed by the theme.', 'Alice', 1700000000);
+            $body = $client->get('/?site=main&tab=health')['body'];
+            assertSameValue(1, preg_match('/<details[^>]*>\s*<summary[^>]*>\s*Accepted risks[^<]*1[^<]*<\/summary>(?<inner>.*?)<\/details>\s*(?!.*<\/details>.*Remove unused)/s', $body, $section), 'accepted risks section');
+            preg_match('/<summary[^>]*>\s*Accepted risks.*$/s', $body, $tail);
+            $accepted = $tail[0] ?? '';
+            foreach (['Settings loaded on every page', 'Needed by the theme.', 'Alice', '2023-11-14'] as $text) {
+                assertContainsText($text, $accepted, 'accepted shows ' . $text);
+            }
+            assertSameValue(false, strpos($accepted, 'All sites') !== false, 'site scope is not all sites');
+            assertSameValue(1, preg_match('/<form[^>]*method="post"[^>]*>(?:(?!<\/form>).)*name="action" value="undo-risk"(?:(?!<\/form>).)*name="key" value="autoload_size"(?:(?!<\/form>).)*name="scope" value="site"(?:(?!<\/form>).)*<button[^>]*>\s*Undo\s*<\/button>/s', $accepted), 'undo form');
+            $before = substr($body, 0, (int) strpos($body, 'Accepted risks'));
+            assertSameValue(false, strpos($before, 'Settings loaded on every page') !== false, 'finding left the groups');
+            assertContainsText('Bad salts.', $before, 'other finding stays');
+        });
+    },
+
+    'the summary line leaves out accepted findings' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            $results = pagesSavedResults();
+            pagesSaveSite($app, 'main', time() - 60, 1, $results);
+            $keys = [];
+            $risks = new AcceptedRisks($app['dir'] . '/data');
+            foreach ($results as $result) {
+                if (in_array($result->status(), ['warning', 'problem'], true)) {
+                    $risks->accept($result->key(), 'site', 'main', 'Known.', 'Alice', time());
+                    $keys[] = $result->key();
+                }
+            }
+            $body = $client->get('/?site=main&tab=health')['body'];
+            assertContainsText((new ResultSummary($results, $keys))->line(), $body, 'summary line without accepted');
+            assertSameValue(false, strpos($body, (new ResultSummary($results))->line()) !== false, 'full summary line is gone');
+        });
+    },
+
+    'an all sites acceptance shows all sites' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [new CheckResult('autoload_size', 'warning', 2097152, 'Remove unused plugins.')]);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept('autoload_size', 'all', '', 'Fine everywhere.', 'Alice', time());
+            $body = $client->get('/?site=main&tab=health')['body'];
+            preg_match('/<summary[^>]*>\s*Accepted risks.*$/s', $body, $tail);
+            assertContainsText('All sites', $tail[0] ?? '', 'all sites label');
+            assertSameValue(1, preg_match('/name="action" value="undo-risk"(?:(?!<\/form>).)*name="scope" value="all"/s', $tail[0] ?? ''), 'undo form with all scope');
+        });
+    },
+
+    'the undo button for an all sites acceptance says so' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [new CheckResult('autoload_size', 'warning', 2097152, 'Remove unused plugins.')]);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept('autoload_size', 'all', '', 'Fine everywhere.', 'Alice', time());
+            $body = $client->get('/?site=main&tab=health')['body'];
+            assertSameValue(1, preg_match('/<button[^>]*>\s*Undo for all sites\s*<\/button>/', $body), 'undo button');
+        });
+    },
+
+    'no accepted risks section without acceptances' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [new CheckResult('autoload_size', 'warning', 2097152, 'Remove unused plugins.')]);
+            $body = $client->get('/?site=main&tab=health')['body'];
+            assertSameValue(false, strpos($body, 'Accepted risks') !== false, 'no section');
+            assertSameValue(false, strpos($body, 'undo-risk') !== false, 'no undo form');
+        });
+    },
+
+    'accepted reasons are escaped' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, [new CheckResult('autoload_size', 'warning', 2097152, 'Remove unused plugins.')]);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept('autoload_size', 'site', 'main', '<script>alert(1)</script>', 'Alice', time());
+            $body = $client->get('/?site=main&tab=health')['body'];
+            assertSameValue(false, strpos($body, '<script>alert(1)</script>') !== false, 'raw reason');
+            assertContainsText('&lt;script&gt;alert(1)&lt;/script&gt;', $body, 'escaped reason');
+        });
+    },
+
     'details tab shows the address, version, sizes and admin email' => function () {
         pagesLoggedIn(function ($client, $token, $app) {
             pagesSaveSite($app, 'main', time() - 60, 1, [
@@ -2191,6 +2316,179 @@ return [
             $body = $client->get('/?site=main&tab=details')['body'];
             assertSameValue(false, strpos($body, '<script>alert(1)</script>') !== false, 'raw script tag');
             assertContainsText('&lt;script&gt;alert(1)&lt;/script&gt;', $body, 'escaped name');
+        });
+    },
+
+    'home shows ok after a risk is accepted' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSaveSite($app, 'main', time() - 60, 1, pagesSavedResults());
+            $risks = new AcceptedRisks($app['dir'] . '/data');
+            $risks->accept('core_update', 'site', 'main', 'Known.', 'Alice', time());
+            $risks->accept('salts', 'site', 'main', 'Known.', 'Alice', time());
+
+            $row = pagesRow($client->get('/')['body'], 'main');
+
+            assertContainsText('OK', $row, 'status label');
+            assertSameValue(false, stripos($row, 'Warning') !== false || stripos($row, 'Problem') !== false, 'no finding label');
+        });
+    },
+
+    'check site json status honours accepted risks' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            $fields = ['action' => 'check-site', 'site' => 'main', 'respond' => 'json', 'csrf_token' => $token];
+            $before = json_decode($client->post('/', $fields)['body'], true);
+            assertTrueValue(in_array($before['status'] ?? null, ['problem', 'warning'], true), 'status before accepting');
+            $risks = new AcceptedRisks($app['dir'] . '/data');
+            foreach ((new ResultStore($app['dir'] . '/data'))->site('main')['results'] as $result) {
+                if (in_array($result->status(), ['warning', 'problem'], true)) {
+                    $risks->accept($result->key(), 'all', '', 'Known.', 'Alice', time());
+                }
+            }
+
+            $data = json_decode($client->post('/', $fields)['body'], true);
+
+            assertSameValue('ok', $data['status'] ?? null, 'status');
+        });
+    },
+
+    'accept risk without a token is refused' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            $fields = pagesAcceptFields('');
+            assertSameValue(403, $client->post('/', $fields)['status'], 'no token');
+            assertSameValue(403, $client->post('/', pagesAcceptFields('wrong'))['status'], 'wrong token');
+            assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
+        });
+    },
+
+    'accept risk while logged out is refused' => function () {
+        pagesWithApp([], function ($app) {
+            pagesSavedForAccepting($app);
+            assertSameValue(403, (new PagesClient($app))->post('/', pagesAcceptFields('any'))['status'], 'status');
+            assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
+        });
+    },
+
+    'accept risk with an empty reason is refused' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            foreach (['', '   '] as $reason) {
+                $response = $client->post('/', pagesAcceptFields($token, ['reason' => $reason]));
+                assertTrueValue($response['status'] === 400 || $response['status'] === 200, 'status is 400 or the form again');
+                assertContainsText('reason', strtolower($response['body']), 'plain message');
+            }
+            assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
+            assertSameValue([], pagesLogRows($app, ['Accepted risk']), 'no log entry');
+        });
+    },
+
+    'accept risk with a reason over 500 characters is refused' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            $response = $client->post('/', pagesAcceptFields($token, ['reason' => str_repeat('a', 501)]));
+            assertSameValue(400, $response['status'], 'status');
+            assertContainsText('500 characters', $response['body'], 'plain message');
+            assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
+            assertSameValue([], pagesLogRows($app, ['Accepted risk']), 'no log entry');
+        });
+    },
+
+    'accept risk with an unknown scope is treated as this site' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            $client->post('/', pagesAcceptFields($token, ['scope' => 'everywhere']));
+            assertSameValue('site', pagesAcceptedFor($app)['salts']['scope'] ?? null, 'scope');
+            assertSameValue([], pagesAcceptedFor($app, 'other'), 'other site');
+        });
+    },
+
+    'undo of a risk that is not accepted writes no change log entry' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            $response = $client->post('/', ['action' => 'undo-risk', 'site' => 'main', 'key' => 'salts', 'scope' => 'site', 'csrf_token' => $token]);
+            assertSameValue(303, $response['status'], 'status');
+            assertSameValue('?site=main&tab=health', $response['headers']['location'][0] ?? null, 'location');
+            assertSameValue([], pagesLogRows($app, ['Undid accepted risk']), 'no log entry');
+        });
+    },
+
+    'accept risk saves, logs and redirects to the health tab' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            $response = $client->post('/', pagesAcceptFields($token));
+            assertSameValue(303, $response['status'], 'status');
+            assertSameValue('?site=main&tab=health', $response['headers']['location'][0] ?? null, 'location');
+            $accepted = pagesAcceptedFor($app)['salts'] ?? null;
+            assertSameValue('Blocked by Cloudflare', $accepted['reason'] ?? null, 'reason');
+            assertSameValue('Alice', $accepted['admin'] ?? null, 'admin');
+            assertSameValue('site', $accepted['scope'] ?? null, 'scope');
+            $entry = pagesChangeLog($app)->newest(1)[0];
+            assertSameValue(['Alice', 'Accepted risk', 'main'], [$entry['admin'], $entry['action'], $entry['site']], 'log entry');
+            assertSameValue('Security keys: Blocked by Cloudflare', $entry['detail'] ?? null, 'detail');
+        });
+    },
+
+    'accept risk for all sites logs an empty site' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            $response = $client->post('/', pagesAcceptFields($token, ['scope' => 'all']));
+            assertSameValue(303, $response['status'], 'status');
+            assertSameValue('all', pagesAcceptedFor($app, 'other')['salts']['scope'] ?? null, 'applies to another site');
+            $entry = pagesChangeLog($app)->newest(1)[0];
+            assertSameValue('', $entry['site'], 'site');
+            assertSameValue('Security keys: Blocked by Cloudflare', $entry['detail'] ?? null, 'detail');
+        });
+    },
+
+    'undo risk removes it and logs' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept('salts', 'site', 'main', 'Known.', 'Alice', time());
+            $response = $client->post('/', ['action' => 'undo-risk', 'site' => 'main', 'key' => 'salts', 'scope' => 'site', 'csrf_token' => $token]);
+            assertSameValue(303, $response['status'], 'status');
+            assertSameValue('?site=main&tab=health', $response['headers']['location'][0] ?? null, 'location');
+            assertSameValue([], pagesAcceptedFor($app), 'removed');
+            $entry = pagesChangeLog($app)->newest(1)[0];
+            assertSameValue(['Alice', 'main'], [$entry['admin'], $entry['site']], 'log entry');
+            assertSameValue('Security keys', $entry['detail'] ?? null, 'detail is the title');
+            assertTrueValue(stripos($entry['action'], 'accepted risk') !== false || stripos($entry['action'], 'risk') !== false, 'action names the risk');
+        });
+    },
+
+    'only a warning or problem can be accepted' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            foreach (['wordpress_version', 'not_a_check'] as $key) {
+                $response = $client->post('/', pagesAcceptFields($token, ['key' => $key]));
+                assertTrueValue($response['status'] !== 303, 'refused ' . $key);
+            }
+            assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
+            assertSameValue([], pagesLogRows($app, ['Accepted risk']), 'no log entry');
+        });
+    },
+
+    'accept risk for an unknown site is 404' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            assertSameValue(404, $client->post('/', pagesAcceptFields($token, ['site' => 'nope']))['status'], 'status');
+            assertSameValue([], pagesAcceptedFor($app, 'nope'), 'nothing saved');
+        });
+    },
+
+    'the change log page shows the detail' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesChangeLog($app)->append(1700000000, 'Alice', 'Accepted risk', 'main', '', 'File editor: <i>Blocked</i>');
+            $page = $client->get('/?page=log');
+            assertContainsText(htmlspecialchars('File editor: <i>Blocked</i>', ENT_QUOTES), $page['body'], 'escaped detail');
+        });
+    },
+
+    'accept risk is not saved when the change log cannot be written' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavedForAccepting($app);
+            pagesBlockLog($app);
+            $response = $client->post('/', pagesAcceptFields($token));
+            pagesAssertRefusedForChangeLog($response, 'accept');
+            assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
         });
     },
 ];

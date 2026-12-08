@@ -257,11 +257,11 @@ class Pages
         foreach ($entries as $entry) {
             $rows .= '<tr><td data-label="Time">' . gmdate('Y-m-d H:i', $entry['time']) . '</td><td data-label="Administrator">' . self::e($entry['admin'])
                 . '</td><td data-label="Action"><span class="badge">' . self::e($entry['action']) . '</span></td><td data-label="Site">' . self::e($entry['site'])
-                . '</td><td data-label="User or file">' . self::e($entry['login']) . '</td></tr>';
+                . '</td><td data-label="User or file">' . self::e($entry['login']) . '</td><td data-label="Detail">' . self::e($entry['detail'] ?? '') . '</td></tr>';
         }
         $body = $rows === ''
             ? self::emptyState('clock', 'The change log is empty.')
-            : '<div class="card table-card"><table class="log"><thead><tr><th>Time (UTC)</th><th>Administrator</th><th>Action</th><th>Site</th><th>User or file</th></tr></thead><tbody>'
+            : '<div class="card table-card"><table class="log"><thead><tr><th>Time (UTC)</th><th>Administrator</th><th>Action</th><th>Site</th><th>User or file</th><th>Detail</th></tr></thead><tbody>'
                 . $rows . '</tbody></table></div>';
         return self::document('Change log', $body, $token, 'Change log');
     }
@@ -308,13 +308,14 @@ class Pages
         return self::document($siteName, self::siteTabs($siteName, $tab, $token) . $content, $token, 'Sites', $scripts, ['./', 'All sites'], self::avatar($siteName, 'avatar large'));
     }
 
-    public static function siteHealth(string $siteName, ?array $record, bool $saveFailed, int $now, string $token): string
+    public static function siteHealth(string $siteName, ?array $record, bool $saveFailed, int $now, string $token, ?AcceptedRisks $risks = null): string
     {
         $notices = $saveFailed ? self::callout('The results could not be saved. Select Check now to try again. If this keeps happening, make the data folder of this tool writable.') : '';
         if ($record === null) {
             return self::siteTab($siteName, 'health', $notices . self::neverChecked(), $token);
         }
-        $summary = new ResultSummary($record['results']);
+        $summary = SiteTable::summary($record, $risks, $siteName);
+        $accepted = $risks?->forSite($siteName) ?? [];
         if ($summary->isPartial()) {
             $notices .= self::callout('The results are incomplete. The check stopped early because the site has too many files or took too long. Remove old backups and cache files from the site folder, then select Check now.');
         }
@@ -329,7 +330,7 @@ class Pages
                 if ($result->status() === 'ok') {
                     $passed .= '<li><strong>' . self::e(self::checkTitle($result->key())) . '</strong> ' . self::e($result->message()) . '</li>';
                 } else {
-                    $findings .= self::finding($result);
+                    $findings .= self::finding($result, $siteName, $token);
                 }
             }
             $groups .= '<section class="card health-group"><h2>' . $group . '</h2>'
@@ -338,6 +339,7 @@ class Pages
         $count = $summary->passed();
         $fold = $count === 0 ? '' : '<details class="card finding"><summary>' . $count . ($count === 1 ? ' check passed' : ' checks passed')
             . '</summary><ul class="check-list">' . $passed . '</ul></details>';
+        $fold .= self::acceptedRisks($summary->accepted(), $accepted, $siteName, $token);
         $head = '<div class="health-head"><p><strong>' . self::e($summary->line()) . '</strong></p><button type="button" data-print>Print report</button></div>';
         return self::siteTab($siteName, 'health', $notices . $head . $groups . $fold, $token, ['print.js']);
     }
@@ -498,14 +500,47 @@ class Pages
         return '<section class="card table-card"><h2>Sub-sites</h2><table class="overview"><thead><tr><th>Address</th></tr></thead><tbody>' . $rows . '</tbody></table></section>';
     }
 
-    private static function finding(CheckResult $result): string
+    private static function acceptedRisks(array $results, array $accepted, string $siteName, string $token): string
+    {
+        if ($results === []) {
+            return '';
+        }
+        $items = '';
+        foreach ($results as $result) {
+            $risk = $accepted[$result->key()];
+            $items .= '<li><strong>' . self::e(self::checkTitle($result->key())) . '</strong>'
+                . ($risk['scope'] === 'all' ? ' <span class="badge">All sites</span>' : '')
+                . '<p>' . self::e($risk['reason']) . '</p>'
+                . '<p class="muted">Accepted by ' . self::e($risk['admin']) . ' on ' . gmdate('Y-m-d', $risk['time']) . '</p>'
+                . '<form class="undo-risk" method="post">' . self::hidden('action', 'undo-risk') . self::hidden('site', $siteName)
+                . self::hidden('key', $result->key()) . self::hidden('scope', $risk['scope']) . self::hidden('csrf_token', $token)
+                . '<button type="submit">' . ($risk['scope'] === 'all' ? 'Undo for all sites' : 'Undo') . '</button></form></li>';
+        }
+        return '<details class="card finding"><summary>Accepted risks (' . count($results) . ')</summary><ul class="check-list">' . $items . '</ul></details>';
+    }
+
+    private static function acceptForm(CheckResult $result, string $siteName, string $token): string
+    {
+        $id = 'reason-' . $result->key();
+        return '<form class="accept-risk" method="post">' . self::hidden('action', 'accept-risk') . self::hidden('site', $siteName)
+            . self::hidden('key', $result->key()) . self::hidden('csrf_token', $token)
+            . '<div class="field"><label for="' . self::e($id) . '">Reason for accepting this risk</label>'
+            . '<input id="' . self::e($id) . '" type="text" name="reason" maxlength="500" required></div>'
+            . '<fieldset><legend>Applies to</legend>'
+            . '<label class="choice"><input type="radio" name="scope" value="site" checked>This site</label>'
+            . '<label class="choice"><input type="radio" name="scope" value="all"><span>All sites<span class="choice-note">Also applies to sites added later.</span></span></label></fieldset>'
+            . '<button type="submit">Accept risk</button></form>';
+    }
+
+    private static function finding(CheckResult $result, string $siteName, string $token): string
     {
         return '<details class="finding"><summary><span class="badge ' . $result->status() . '">' . self::STATUS_LABELS[$result->status()] . '</span>'
             . '<strong>' . self::e(self::checkTitle($result->key())) . '</strong></summary>'
-            . '<div class="finding-value"><p>' . self::e($result->message()) . '</p>' . self::healthValue($result->value(), $result->key()) . '</div></details>';
+            . '<div class="finding-value"><p>' . self::e($result->message()) . '</p>' . self::healthValue($result->value(), $result->key())
+            . ($result->status() === 'unknown' ? '' : self::acceptForm($result, $siteName, $token)) . '</div></details>';
     }
 
-    private static function checkTitle(string $key): string
+    public static function checkTitle(string $key): string
     {
         return self::CHECK_TITLES[$key] ?? self::htaccessTitle($key) ?? 'Check';
     }

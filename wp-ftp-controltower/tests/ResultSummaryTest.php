@@ -27,11 +27,15 @@ return [
         assertSameValue(3, $summary->passed(), 'passed');
         assertSameValue(1, $summary->unknown(), 'unknown');
     },
-    'worst order is problem, warning, unknown, ok' => function () {
+    'worst order is problem, warning, ok' => function () {
         assertSameValue('problem', summaryOf(['ok', 'unknown', 'warning', 'problem'])->worst());
         assertSameValue('warning', summaryOf(['ok', 'unknown', 'warning'])->worst());
-        assertSameValue('unknown', summaryOf(['ok', 'unknown'])->worst());
+        assertSameValue('ok', summaryOf(['ok', 'unknown'])->worst());
         assertSameValue('ok', summaryOf(['ok', 'ok'])->worst());
+    },
+    'unknown results do not make the worst status unknown' => function () {
+        assertSameValue('ok', summaryOf(['ok', 'unknown'])->worst(), 'ok and unknown');
+        assertSameValue('warning', summaryOf(['warning', 'unknown'])->worst(), 'warning and unknown');
     },
     'pending updates sum' => function () {
         $summary = new ResultSummary([
@@ -87,5 +91,65 @@ return [
     'summary line shows not checked when above zero' => function () {
         $statuses = array_merge(['problem', 'problem', 'warning'], array_fill(0, 22, 'ok'), ['unknown', 'unknown', 'unknown']);
         assertSameValue('2 problems · 1 warning · 22 passed · 3 not checked', summaryOf($statuses)->line());
+    },
+    'an accepted warning is not counted' => function () {
+        $summary = new ResultSummary([
+            summaryResult('wp_debug', 'warning'),
+            summaryResult('salts', 'problem'),
+        ], ['wp_debug']);
+        assertSameValue(0, $summary->warnings(), 'warnings');
+        assertSameValue(1, $summary->problems(), 'problems');
+        assertSameValue('problem', $summary->worst());
+        assertSameValue('1 problem · 0 warnings · 0 passed', $summary->line());
+    },
+    'accepted returns the accepted results' => function () {
+        $summary = new ResultSummary([
+            summaryResult('wp_debug', 'warning'),
+            summaryResult('salts', 'problem'),
+            summaryResult('revisions', 'warning'),
+            summaryResult('autoload_size', 'warning'),
+        ], ['revisions', 'wp_debug']);
+        $keys = [];
+        foreach ($summary->accepted() as $result) {
+            $keys[] = $result->key();
+        }
+        assertSameValue(['wp_debug', 'revisions'], $keys);
+    },
+    'groups omit accepted results' => function () {
+        $summary = new ResultSummary([
+            summaryResult('wp_debug', 'warning'),
+            summaryResult('salts', 'problem'),
+        ], ['wp_debug']);
+        $groups = $summary->groups();
+        assertSameValue(0, count($groups['Configuration']), 'configuration');
+        assertSameValue(1, count($groups['Security']), 'security');
+    },
+    'an accepted ok or unknown result stays counted' => function () {
+        $summary = new ResultSummary([
+            summaryResult('wp_debug', 'ok'),
+            summaryResult('revisions', 'unknown'),
+        ], ['wp_debug', 'revisions']);
+        assertSameValue(1, $summary->passed(), 'passed');
+        assertSameValue(1, $summary->unknown(), 'unknown');
+        assertSameValue(0, count($summary->accepted()), 'accepted');
+        assertSameValue(2, count($summary->groups()['Configuration']) + count($summary->groups()['Performance']), 'grouped');
+    },
+    'other findings still count' => function () {
+        $summary = new ResultSummary([
+            summaryResult('wp_debug', 'warning'),
+            summaryResult('revisions', 'warning'),
+            summaryResult('salts', 'problem'),
+        ], ['wp_debug']);
+        assertSameValue(1, $summary->warnings(), 'warnings');
+        assertSameValue(1, $summary->problems(), 'problems');
+        assertSameValue('1 problem · 1 warning · 0 passed', $summary->line());
+    },
+    'worst is ok when every finding is accepted' => function () {
+        $summary = new ResultSummary([
+            summaryResult('wp_debug', 'warning'),
+            summaryResult('salts', 'problem'),
+        ], ['wp_debug', 'salts']);
+        assertSameValue('ok', $summary->worst());
+        assertSameValue('0 problems · 0 warnings · 0 passed', $summary->line());
     },
 ];

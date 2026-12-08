@@ -34,6 +34,11 @@ function siteTableRows(array $sites, ResultStore $store, string $search = '', st
     return SiteTable::rows($sites, $store, SITE_TABLE_NOW, $search, $filter);
 }
 
+function siteTableRowsWithRisks(array $sites, ResultStore $store, AcceptedRisks $risks, string $filter = 'all'): array
+{
+    return SiteTable::rows($sites, $store, SITE_TABLE_NOW, '', $filter, $risks);
+}
+
 function siteTableNames(array $rows): array
 {
     return array_map(function ($row) {
@@ -57,7 +62,7 @@ return [
 
         $rows = siteTableRows($sites, $store);
 
-        assertSameValue(['broken', 'locked', 'warned', 'unsure', 'alpha-new', 'new', 'fine'], siteTableNames($rows));
+        assertSameValue(['broken', 'locked', 'warned', 'alpha-new', 'new', 'fine', 'unsure'], siteTableNames($rows));
         assertSameValue('unreadable', $rows[1]['status']);
         assertSameValue('problem', $rows[0]['status']);
         assertSameValue('unchecked', $rows[4]['status']);
@@ -171,5 +176,45 @@ return [
 
         assertSameValue('unchecked', $row['status']);
         assertSameValue(null, $row['checked_at']);
+    },
+
+    'an accepted finding lowers the status and the findings count' => function () {
+        $folder = temporaryTestFolder();
+        $store = new ResultStore($folder);
+        siteTableSave($store, 'warned', ['warning']);
+        $risks = new AcceptedRisks($folder);
+        $risks->accept('check_0', 'site', 'warned', 'Known.', 'Alice', SITE_TABLE_NOW);
+
+        $row = siteTableRowsWithRisks([siteTableSite('warned')], $store, $risks)[0];
+
+        assertSameValue('ok', $row['status']);
+        assertSameValue(0, $row['findings']);
+    },
+
+    'an all sites acceptance applies to every row' => function () {
+        $folder = temporaryTestFolder();
+        $store = new ResultStore($folder);
+        siteTableSave($store, 'one', ['warning']);
+        siteTableSave($store, 'two', ['warning']);
+        $risks = new AcceptedRisks($folder);
+        $risks->accept('check_0', 'all', '', 'Known.', 'Alice', SITE_TABLE_NOW);
+
+        $rows = siteTableRowsWithRisks([siteTableSite('one'), siteTableSite('two')], $store, $risks);
+
+        assertSameValue(['ok', 'ok'], array_column($rows, 'status'));
+        assertSameValue([0, 0], array_column($rows, 'findings'));
+    },
+
+    'the needs attention filter leaves out a site whose findings are all accepted' => function () {
+        $folder = temporaryTestFolder();
+        $store = new ResultStore($folder);
+        siteTableSave($store, 'accepted', ['warning']);
+        siteTableSave($store, 'open', ['warning']);
+        $risks = new AcceptedRisks($folder);
+        $risks->accept('check_0', 'site', 'accepted', 'Known.', 'Alice', SITE_TABLE_NOW);
+
+        $rows = siteTableRowsWithRisks([siteTableSite('accepted'), siteTableSite('open')], $store, $risks, 'attention');
+
+        assertSameValue(['open'], siteTableNames($rows));
     },
 ];

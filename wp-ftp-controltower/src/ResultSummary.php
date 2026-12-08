@@ -29,9 +29,18 @@ class ResultSummary
     /** @var CheckResult[] */
     private array $results;
 
-    public function __construct(array $results)
+    private array $acceptedKeys;
+
+    public function __construct(array $results, array $acceptedKeys = [])
     {
         $this->results = $results;
+        $this->acceptedKeys = $acceptedKeys;
+    }
+
+    /** @return CheckResult[] */
+    public function accepted(): array
+    {
+        return array_values(array_filter($this->results, fn ($result) => $this->isAccepted($result)));
     }
 
     public function problems(): int
@@ -56,7 +65,7 @@ class ResultSummary
 
     public function worst(): string
     {
-        foreach (['problem', 'warning', 'unknown'] as $status) {
+        foreach (['problem', 'warning'] as $status) {
             if ($this->count($status) > 0) {
                 return $status;
             }
@@ -103,7 +112,7 @@ class ResultSummary
         $groups = ['Security' => [], 'Updates' => [], 'Configuration' => [], 'Performance' => []];
         foreach ($this->results as $result) {
             $category = self::categoryOf($result->key());
-            if ($category !== 'Details') {
+            if ($category !== 'Details' && !$this->isAccepted($result)) {
                 $groups[$category][] = $result;
             }
         }
@@ -127,10 +136,16 @@ class ResultSummary
     {
         $count = 0;
         foreach ($this->results as $result) {
-            if ($result->status() === $status) {
+            if ($result->status() === $status && !$this->isAccepted($result)) {
                 $count++;
             }
         }
         return $count;
+    }
+
+    private function isAccepted(CheckResult $result): bool
+    {
+        return in_array($result->key(), $this->acceptedKeys, true)
+            && in_array($result->status(), ['warning', 'problem'], true);
     }
 }

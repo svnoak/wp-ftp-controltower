@@ -10,11 +10,11 @@ class SiteTable
 
     private const ATTENTION = ['unreadable', 'problem', 'warning'];
 
-    public static function rows(array $sites, ResultStore $store, int $now, string $search = '', string $filter = 'all'): array
+    public static function rows(array $sites, ResultStore $store, int $now, string $search = '', string $filter = 'all', ?AcceptedRisks $risks = null): array
     {
         $rows = [];
         foreach ($sites as $site) {
-            $row = self::row($site, $store->site($site->name()), $now);
+            $row = self::row($site, $store->site($site->name()), $now, $risks);
             if (self::matches($row, $search, $filter)) {
                 $rows[] = $row;
             }
@@ -23,7 +23,7 @@ class SiteTable
         return $rows;
     }
 
-    private static function row(Site $site, ?array $record, int $now): array
+    private static function row(Site $site, ?array $record, int $now, ?AcceptedRisks $risks): array
     {
         $row = [
             'name' => $site->name(), 'url' => null, 'status' => 'unchecked', 'version' => null,
@@ -38,7 +38,7 @@ class SiteTable
             return $row;
         }
 
-        $summary = new ResultSummary($record['results']);
+        $summary = self::summary($record, $risks, $site->name());
         $values = [];
         foreach ($record['results'] as $result) {
             $values[$result->key()] = $result->value();
@@ -54,6 +54,11 @@ class SiteTable
         $row['partial'] = $summary->isPartial();
         $row['reason'] = $record['problem'];
         return $row;
+    }
+
+    public static function summary(array $record, ?AcceptedRisks $risks, string $name): ResultSummary
+    {
+        return new ResultSummary($record['results'], array_keys($risks?->forSite($name) ?? []));
     }
 
     private static function matches(array $row, string $search, string $filter): bool

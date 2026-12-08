@@ -4,7 +4,7 @@ class RequestHandler
 {
     private const HTML = 'text/html; charset=utf-8';
     private const DEFAULT_ROLE = 'subscriber';
-    private const LOGGED_ACTIONS = ['reset-password', 'add-user', 'remove-admin', 'cancel-invite', 'invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
+    private const LOGGED_ACTIONS = ['reset-password', 'add-user', 'accept-risk', 'undo-risk', 'remove-admin', 'cancel-invite', 'invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
     private const JSON_ACTIONS = ['invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
     private const CHANGE_LOG_UNAVAILABLE = 'The change log cannot be written, so no change is made. Ask the server administrator to fix the permissions of the data folder, then try again.';
     private const CHANGE_LOG_DOWNLOAD_UNAVAILABLE = 'The change log cannot be written, so the log file is not downloaded. Ask the server administrator to fix the permissions of the data folder, then try again.';
@@ -76,7 +76,7 @@ class RequestHandler
         }
         if ($tab === 'health') {
             $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
-            return $this->html(200, Pages::siteHealth($site->name(), $record, ($_GET['notice'] ?? null) === 'save-failed', time(), $this->session->csrfToken()));
+            return $this->html(200, Pages::siteHealth($site->name(), $record, ($_GET['notice'] ?? null) === 'save-failed', time(), $this->session->csrfToken(), new AcceptedRisks($this->toolFolder . '/data')));
         }
         if (!isset($_GET['reset'])) {
             return $this->siteView($site);
@@ -127,7 +127,58 @@ class RequestHandler
         if ($action === 'add-user') {
             return $this->addUser($site, $admin);
         }
+        if ($action === 'accept-risk' || $action === 'undo-risk') {
+            return $this->riskAction($action, $site, $admin);
+        }
         return $this->message(400, 'This action is not known.');
+    }
+
+    private function riskAction(string $action, Site $site, array $admin): array
+    {
+        $key = $this->field('key');
+        $scope = $this->field('scope') === 'all' ? 'all' : 'site';
+        $risks = new AcceptedRisks($this->toolFolder . '/data');
+        $title = Pages::checkTitle($key);
+        $logSite = $scope === 'all' ? '' : $site->name();
+        try {
+            if ($action === 'undo-risk') {
+                if ($risks->undo($key, $scope, $site->name())) {
+                    $this->logChange($admin['name'], 'Undid accepted risk', $logSite, '', $title);
+                }
+                return $this->redirect('?site=' . urlencode($site->name()) . '&tab=health');
+            }
+            return $this->acceptRisk($risks, $key, $scope, $site, $admin, $title, $logSite);
+        } catch (RuntimeException $error) {
+            return $this->message(500, 'The change could not be saved. Check that the data folder of this tool can be written.');
+        }
+    }
+
+    private function acceptRisk(AcceptedRisks $risks, string $key, string $scope, Site $site, array $admin, string $title, string $logSite): array
+    {
+        $reason = trim($this->field('reason'));
+        if ($reason === '') {
+            return $this->message(400, 'Enter a reason for accepting this risk.');
+        }
+        if (mb_strlen($reason) > 500) {
+            return $this->message(400, 'Shorten the reason to 500 characters or fewer.');
+        }
+        if (!$this->hasFinding($site->name(), $key)) {
+            return $this->message(400, 'Only a warning or a problem can be accepted.');
+        }
+        $risks->accept($key, $scope, $site->name(), $reason, $admin['name'], time());
+        $this->logChange($admin['name'], 'Accepted risk', $logSite, '', $title . ': ' . $reason);
+        return $this->redirect('?site=' . urlencode($site->name()) . '&tab=health');
+    }
+
+    private function hasFinding(string $siteName, string $key): bool
+    {
+        $record = (new ResultStore($this->toolFolder . '/data'))->site($siteName);
+        foreach ($record['results'] ?? [] as $result) {
+            if ($result->key() === $key && in_array($result->status(), ['warning', 'problem'], true)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private function changeLogRefusal(string $action): ?array
@@ -140,10 +191,10 @@ class RequestHandler
             : $this->message(503, self::CHANGE_LOG_UNAVAILABLE);
     }
 
-    private function logChange(string $admin, string $action, string $site = '', string $login = ''): void
+    private function logChange(string $admin, string $action, string $site = '', string $login = '', string $detail = ''): void
     {
         try {
-            $this->changeLog->append(time(), $admin, $action, $site, $login);
+            $this->changeLog->append(time(), $admin, $action, $site, $login, $detail);
         } catch (RuntimeException $error) {
             $this->changeLogNote = self::CHANGE_LOG_MISSING;
         }
@@ -297,7 +348,7 @@ class RequestHandler
             if ($record === null) {
                 return $this->json(200, ['ok' => false, 'name' => $name, 'message' => 'The result could not be read after the check. Check the site again.']);
             }
-            $status = $record['problem'] !== null ? 'unreadable' : $record['summary']['worst'];
+            $status = $record['problem'] !== null ? 'unreadable' : SiteTable::summary($record, new AcceptedRisks($this->toolFolder . '/data'), $name)->worst();
             return $this->json(200, ['ok' => true, 'name' => $name, 'status' => $status]);
         }
         return $this->redirect('?site=' . urlencode($name) . '&tab=health');
@@ -314,7 +365,7 @@ class RequestHandler
         $store = new ResultStore($this->toolFolder . '/data');
         $search = is_string($_GET['q'] ?? null) ? $_GET['q'] : '';
         $filter = in_array($_GET['filter'] ?? null, ['attention', 'unchecked'], true) ? $_GET['filter'] : 'all';
-        $rows = SiteTable::rows($sites, $store, time(), $search, $filter);
+        $rows = SiteTable::rows($sites, $store, time(), $search, $filter, new AcceptedRisks($this->toolFolder . '/data'));
         return $this->html(200, Pages::siteList($rows, count($sites), $store->account(), $search, $filter, $token));
     }
 

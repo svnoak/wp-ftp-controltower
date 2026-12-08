@@ -84,4 +84,20 @@ return [
         }
         assertSameValue(ChangeLog::MAXIMUM_ENTRIES, count($log->newest(ChangeLog::MAXIMUM_ENTRIES + 10)), 'entries');
     },
+
+    'append stores a detail' => function () {
+        $log = new ChangeLog(temporaryTestFolder() . '/changes.log.php');
+        $log->append(100, 'Alice', 'Accepted risk', 'example.org', '', 'Security keys: Known.');
+        assertSameValue('Security keys: Known.', $log->newest(1)[0]['detail'] ?? null, 'detail');
+    },
+
+    'entries without a detail still read' => function () {
+        $path = temporaryTestFolder() . '/changes.log.php';
+        $log = new ChangeLog($path);
+        $log->append(100, 'Alice', 'first');
+        file_put_contents($path, json_encode(['time' => 50, 'admin' => 'Old', 'action' => 'older', 'site' => '', 'login' => '']) . "\n", FILE_APPEND);
+        $log->append(200, 'Bob', 'second', '', '', 'Some detail');
+        assertSameValue([200, 50, 100], array_column($log->newest(10), 'time'), 'entries');
+        assertSameValue(null, $log->newest(10)[1]['detail'] ?? null, 'older entry has no detail');
+    },
 ];

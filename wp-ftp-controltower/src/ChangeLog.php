@@ -21,11 +21,15 @@ class ChangeLog
         return true;
     }
 
-    public function append(int $time, string $admin, string $action, string $site = '', string $login = ''): void
+    public function append(int $time, string $admin, string $action, string $site = '', string $login = '', string $detail = ''): void
     {
         $handle = $this->open();
+        $entry = ['time' => $time, 'admin' => $admin, 'action' => $action, 'site' => $site, 'login' => $login];
+        if ($detail !== '') {
+            $entry['detail'] = $detail;
+        }
         $line = json_encode(
-            ['time' => $time, 'admin' => $admin, 'action' => $action, 'site' => $site, 'login' => $login],
+            $entry,
             JSON_INVALID_UTF8_SUBSTITUTE
         ) . "\n";
         fseek($handle, 0, SEEK_END);

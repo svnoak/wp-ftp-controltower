@@ -928,7 +928,9 @@ details.card.finding[open] summary {
 
 @media print {
   .sidebar,
-  button {
+  button,
+  .accept-risk,
+  .undo-risk {
     display: none;
   }
 
@@ -1472,4 +1474,41 @@ pre.log mark {
   .log-search {
     grid-template-columns: 1fr;
   }
+}
+
+/* Accepted risks */
+
+.accept-risk {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.accept-risk .choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.accept-risk .choice input {
+  width: auto;
+  height: auto;
+}
+
+.accept-risk fieldset {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.accept-risk .choice-note {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875em;
+}
+
+.accept-risk button {
+  justify-self: start;
 }
