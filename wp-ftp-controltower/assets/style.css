@@ -1413,3 +1413,33 @@ details.card.finding[open] summary {
 .site-tabs form {
   padding-bottom: 8px;
 }
+
+/* Log files */
+
+.log-file p + p,
+.log-file p + pre {
+  margin-top: 8px;
+}
+
+pre.log {
+  max-height: 32rem;
+  margin: 12px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+pre.log .log-problem {
+  color: var(--danger);
+}
+
+pre.log .log-warning {
+  color: var(--warning);
+}

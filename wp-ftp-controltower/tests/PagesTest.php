@@ -1810,14 +1810,14 @@ return [
         });
     },
 
-    'site page has three tab links' => function () {
+    'site page has four tab links' => function () {
         pagesLoggedIn(function ($client) {
             $page = $client->get('/?site=main');
             assertSameValue(200, $page['status'], 'status');
-            foreach (['users' => 'Users', 'health' => 'Health', 'details' => 'Details'] as $tab => $label) {
+            foreach (['users' => 'Users', 'health' => 'Health', 'logs' => 'Logs', 'details' => 'Details'] as $tab => $label) {
                 assertSameValue(1, preg_match('/<a[^>]*href="[^"]*site=main(?:&amp;|&)tab=' . $tab . '"[^>]*>\s*' . $label . '\s*<\/a>/', $page['body']), 'link to ' . $tab);
             }
-            foreach (['health', 'details'] as $tab) {
+            foreach (['health', 'logs', 'details'] as $tab) {
                 $other = $client->get('/?site=main&tab=' . $tab);
                 assertSameValue(200, $other['status'], $tab . ' status');
                 $bar = pagesTabBar($other['body']);
@@ -1864,7 +1864,7 @@ return [
 
     'check now posts check-site for this site' => function () {
         pagesLoggedIn(function ($client, $token) {
-            foreach (['users', 'health', 'details'] as $tab) {
+            foreach (['users', 'health', 'logs', 'details'] as $tab) {
                 $body = $client->get('/?site=main&tab=' . $tab)['body'];
                 assertSameValue(1, preg_match('/<form(?=[^>]*method="post")[^>]*>(?:(?!<\/form>).)*value="check-site"(?:(?!<\/form>).)*<\/form>/si', $body, $form), $tab . ' has a check-site form');
                 assertContainsText('Check now', $form[0] ?? '', $tab . ' button text');
@@ -1881,7 +1881,7 @@ return [
             pagesWriteSite($environment['public'] . '/my site', pagesSiteConfig($environment['fixture'], '127.0.0.1:' . $environment['fixture']['port'], $environment['fixture']['dbPassword']));
             $page = $client->get('/?site=my%20site');
             assertSameValue(200, $page['status'], 'status');
-            foreach (['users', 'health', 'details'] as $tab) {
+            foreach (['users', 'health', 'logs', 'details'] as $tab) {
                 assertSameValue(1, preg_match('/<a[^>]*href="[^"]*site=my(?:%20|\+)site(?:&amp;)tab=' . $tab . '"/', $page['body']), $tab . ' link encodes the name');
             }
             assertSameValue(false, strpos($page['body'], 'site=my site') !== false, 'no raw space in a link');
@@ -1896,7 +1896,7 @@ return [
             $page = $client->get('/?site=clients%2Fshop');
             assertSameValue(200, $page['status'], 'status');
             $bar = pagesTabBar($page['body']);
-            foreach (['users', 'health', 'details'] as $tab) {
+            foreach (['users', 'health', 'logs', 'details'] as $tab) {
                 assertSameValue(1, preg_match('/<a[^>]*href="([^"]*site=clients%2Fshop(?:&amp;)tab=' . $tab . ')"/', $bar, $link), $tab . ' link encodes the slash');
                 $followed = $client->get('/' . html_entity_decode($link[1] ?? '', ENT_QUOTES));
                 assertSameValue(200, $followed['status'], $tab . ' link opens the site');

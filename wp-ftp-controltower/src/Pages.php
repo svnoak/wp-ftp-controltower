@@ -378,6 +378,58 @@ class Pages
         return self::siteTab($siteName, 'details', $html, $token);
     }
 
+    public static function siteLogs(string $siteName, array $logs, array $notes, string $token): string
+    {
+        $html = '';
+        foreach ($notes as $note) {
+            $html .= self::callout($note);
+        }
+        if ($logs === []) {
+            $html .= self::emptyState('check', 'No log files were found. WordPress writes wp-content/debug.log only when WP_DEBUG and WP_DEBUG_LOG are on in wp-config.php. PHP writes error_log files next to the script that failed.');
+            return self::siteTab($siteName, 'logs', $html, $token);
+        }
+        $html .= '<p class="muted">The newest lines of each log file, read just now. The newest line is at the bottom. Logs can hold personal data, such as email addresses and IP addresses.</p>';
+        foreach ($logs as $log) {
+            $title = $log['kind'] === 'debug' ? 'WordPress debug log' : 'PHP error log';
+            $facts = self::formatBytes((int) $log['size']) . ', changed ' . gmdate('Y-m-d H:i', (int) $log['modified']) . ' UTC';
+            $html .= '<section class="card log-file"><h2>' . $title . '</h2><p><code>' . self::e($log['path']) . '</code> <span class="muted">' . self::e($facts) . '</span></p>';
+            if (!$log['readable']) {
+                $html .= '<p class="error">The file could not be read. Check its permissions.</p></section>';
+                continue;
+            }
+            if ($log['lines'] === []) {
+                $html .= '<p class="muted">The file is empty.</p></section>';
+                continue;
+            }
+            if ($log['shortened']) {
+                $html .= '<p class="muted">Only the newest ' . count($log['lines']) . ' lines are shown. Download the file by FTP to read all of it.</p>';
+            }
+            $lines = '';
+            foreach ($log['lines'] as $line) {
+                $tone = self::logLineTone($line);
+                $lines .= '<span' . ($tone === null ? '' : ' class="log-' . $tone . '"') . '>' . self::logText($line) . "</span>\n";
+            }
+            $html .= '<pre class="log" tabindex="0">' . $lines . '</pre></section>';
+        }
+        return self::siteTab($siteName, 'logs', $html, $token, ['log.js']);
+    }
+
+    private static function logLineTone(string $line): ?string
+    {
+        if (preg_match('/\b(?:PHP )?(?:Fatal error|Parse error|Uncaught|CRITICAL)\b/i', $line)) {
+            return 'problem';
+        }
+        if (preg_match('/\b(?:PHP )?(?:Warning|Deprecated|Notice)\b/i', $line)) {
+            return 'warning';
+        }
+        return null;
+    }
+
+    private static function logText(string $line): string
+    {
+        return htmlspecialchars($line, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    }
+
     private static function detailsItems(string $title, mixed $items): string
     {
         if (!is_array($items)) {
@@ -426,7 +478,7 @@ class Pages
     private static function siteTabs(string $siteName, string $current, string $token): string
     {
         $links = '';
-        foreach (['users' => 'Users', 'health' => 'Health', 'details' => 'Details'] as $tab => $label) {
+        foreach (['users' => 'Users', 'health' => 'Health', 'logs' => 'Logs', 'details' => 'Details'] as $tab => $label) {
             $links .= '<a' . ($tab === $current ? ' aria-current="page"' : '') . ' href="?site=' . self::e(rawurlencode($siteName)) . '&amp;tab=' . $tab . '">' . $label . '</a>';
         }
         return '<div class="site-tabs"><nav aria-label="Site tabs">' . $links . '</nav>'

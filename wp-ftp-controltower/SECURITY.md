@@ -8,6 +8,7 @@ administrator's browser
   -> the tool
   -> reads wp-config.php of each site
   -> database of each site
+  -> log files inside each site folder (read only)
 ```
 
 ## Threats and defenses
@@ -19,6 +20,7 @@ administrator's browser
 | A person who knows a colleague's name | Join as an administrator | An invite code that works once, within 48 hours, and an invite that needs an administrator's passkey |
 | A script on another site | Send requests to the tool | The tool's own subdomain, a strict cookie and a CSRF token |
 | A site owner with hostile data in their site | Run code through site data | wp-config.php is read as text and never run; output is escaped; database queries are prepared; local file loading is off |
+| A site owner who sets WP_DEBUG_LOG to another file | Read that file through the Logs tab | The tool reads only log files whose real path is inside the site folder |
 | A person with a copied login cookie | Use the login | The login ends after 15 minutes without activity and after 1 hour in all cases |
 
 ## Remaining risks

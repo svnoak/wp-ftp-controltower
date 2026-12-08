@@ -63,12 +63,15 @@ class RequestHandler
             return $this->notFound();
         }
         $tab = $_GET['tab'] ?? 'users';
-        if (!in_array($tab, ['users', 'health', 'details'], true)) {
+        if (!in_array($tab, ['users', 'health', 'logs', 'details'], true)) {
             return $this->notFound();
         }
         if ($tab === 'details') {
             $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
             return $this->html(200, Pages::siteDetails($site->name(), $record, $this->session->csrfToken()));
+        }
+        if ($tab === 'logs') {
+            return $this->logsView($site);
         }
         if ($tab === 'health') {
             $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
@@ -340,6 +343,21 @@ class RequestHandler
             return $this->adminsView($admin, $this->session->csrfToken());
         }
         return ['status' => 303, 'type' => self::HTML, 'body' => '', 'location' => '?page=admins'];
+    }
+
+    private function logsView(Site $site): array
+    {
+        $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
+        $known = [];
+        foreach ($record['results'] ?? [] as $result) {
+            if ($result->key() === 'error_logs' && is_array($result->value())) {
+                foreach ($result->value() as $entry) {
+                    $known[] = $entry['path'] ?? null;
+                }
+            }
+        }
+        $found = (new SiteLogs($site))->read($known);
+        return $this->html(200, Pages::siteLogs($site->name(), $found['logs'], $found['notes'], $this->session->csrfToken()));
     }
 
     private function resetView(Site $site, $userId): array
