@@ -1,30 +1,57 @@
 <?php
 
-// Reads the newest lines of a site's log files: the WordPress debug log and PHP error_log files.
+// Reads a site's log files: the WordPress debug log and PHP error_log files.
 // Only files inside the site folder are read, so a setting in wp-config.php cannot point the tool at other files.
 class SiteLogs
 {
     public const ERROR_LOG_NAMES = ['error_log', 'php_errorlog'];
+    public const SHOWN_LINES = 200;
+    public const SEARCH_BYTES = 50 * 1024 * 1024;
+    public const MAX_QUERY_LENGTH = 200;
     private const ERROR_LOG_FOLDERS = ['', 'wp-admin', 'wp-content', 'wp-includes'];
     private const DEFAULT_DEBUG_LOG = 'wp-content/debug.log';
     private const TAIL_BYTES = 65536;
-    private const TAIL_LINES = 200;
 
     private Site $site;
     private string $root;
     private string $realRoot;
+    private int $searchBytes;
 
-    public function __construct(Site $site)
+    public function __construct(Site $site, int $searchBytes = self::SEARCH_BYTES)
     {
         $this->site = $site;
         $this->root = rtrim($site->path(), '/');
         $this->realRoot = (string) realpath($site->path());
+        $this->searchBytes = $searchBytes;
     }
 
     // $knownPaths are paths relative to the site folder, such as the error_log files the last health check found.
-    public function read(array $knownPaths = []): array
+    // With a $query, each log holds the newest lines that contain it, searched in the newest SEARCH_BYTES of the file.
+    public function read(array $knownPaths = [], string $query = ''): array
     {
         $notes = [];
+        $logs = [];
+        foreach ($this->located($knownPaths, $notes) as $real => $log) {
+            $logs[] = $query === '' ? $this->tail($real, $log) : $this->search($real, $log, $query);
+        }
+        usort($logs, fn(array $a, array $b) => $b['modified'] <=> $a['modified']);
+        return ['logs' => $logs, 'notes' => $notes];
+    }
+
+    // The real path of a log that read() would show, or null for any other file.
+    public function locate(string $relative, array $knownPaths = []): ?string
+    {
+        $notes = [];
+        foreach ($this->located($knownPaths, $notes) as $real => $log) {
+            if ($log['path'] === $relative) {
+                return $real;
+            }
+        }
+        return null;
+    }
+
+    private function located(array $knownPaths, array &$notes): array
+    {
         $candidates = [$this->debugLogPath($notes) => 'debug'];
         foreach (self::ERROR_LOG_FOLDERS as $folder) {
             foreach (self::ERROR_LOG_NAMES as $name) {
@@ -37,18 +64,22 @@ class SiteLogs
             }
         }
         unset($candidates['']);
-        $logs = [];
-        $seen = [];
+        $found = [];
         foreach ($candidates as $relative => $kind) {
-            $log = $this->readLog((string) $relative, $kind);
-            if ($log !== null && !isset($seen[$log['real']])) {
-                $seen[$log['real']] = true;
-                unset($log['real']);
-                $logs[] = $log;
+            $relative = (string) $relative;
+            if (str_contains('/' . $relative . '/', '/../')) {
+                continue;
+            }
+            $path = $this->root . '/' . $relative;
+            if (!is_file($path) || !SiteFinder::isInside($path, $this->realRoot)) {
+                continue;
+            }
+            $real = (string) realpath($path);
+            if (!isset($found[$real])) {
+                $found[$real] = ['path' => $relative, 'kind' => $kind, 'size' => (int) @filesize($real), 'modified' => (int) @filemtime($real)];
             }
         }
-        usort($logs, fn(array $a, array $b) => $b['modified'] <=> $a['modified']);
-        return ['logs' => $logs, 'notes' => $notes];
+        return $found;
     }
 
     private function debugLogPath(array &$notes): string
@@ -68,42 +99,12 @@ class SiteLogs
         return substr($setting, strlen($this->root) + 1);
     }
 
-    private function readLog(string $relative, string $kind): ?array
+    private function tail(string $real, array $log): array
     {
-        if ($relative === '' || str_contains('/' . $relative . '/', '/../')) {
-            return null;
-        }
-        $path = $this->root . '/' . $relative;
-        if (!is_file($path) || !SiteFinder::isInside($path, $this->realRoot)) {
-            return null;
-        }
-        $size = (int) @filesize($path);
-        $tail = $this->tail($path, $size);
-        if ($tail === null) {
-            return ['real' => realpath($path), 'path' => $relative, 'kind' => $kind, 'size' => $size, 'modified' => (int) @filemtime($path), 'lines' => [], 'readable' => false, 'shortened' => false];
-        }
-        $lines = $tail === '' ? [] : preg_split('/\r?\n/', rtrim($tail, "\r\n"));
-        if ($size > self::TAIL_BYTES) {
-            array_shift($lines);
-        }
-        $shortened = $size > self::TAIL_BYTES || count($lines) > self::TAIL_LINES;
-        return [
-            'real' => realpath($path),
-            'path' => $relative,
-            'kind' => $kind,
-            'size' => $size,
-            'modified' => (int) @filemtime($path),
-            'lines' => array_slice($lines, -self::TAIL_LINES),
-            'readable' => true,
-            'shortened' => $shortened,
-        ];
-    }
-
-    private function tail(string $path, int $size): ?string
-    {
-        $handle = @fopen($path, 'rb');
+        $size = $log['size'];
+        $handle = @fopen($real, 'rb');
         if ($handle === false) {
-            return null;
+            return $log + ['lines' => [], 'readable' => false, 'shortened' => false];
         }
         $length = min($size, self::TAIL_BYTES);
         if ($length > 0) {
@@ -111,6 +112,44 @@ class SiteLogs
         }
         $tail = $length > 0 ? (string) fread($handle, $length) : '';
         fclose($handle);
-        return $tail;
+        $lines = $tail === '' ? [] : preg_split('/\r?\n/', rtrim($tail, "\r\n"));
+        if ($size > self::TAIL_BYTES) {
+            array_shift($lines);
+        }
+        $shortened = $size > self::TAIL_BYTES || count($lines) > self::SHOWN_LINES;
+        return $log + ['lines' => array_slice($lines, -self::SHOWN_LINES), 'readable' => true, 'shortened' => $shortened];
+    }
+
+    private function search(string $real, array $log, string $query): array
+    {
+        $handle = @fopen($real, 'rb');
+        if ($handle === false) {
+            return $log + ['lines' => [], 'readable' => false, 'shortened' => false, 'matches' => 0, 'searched_all' => false];
+        }
+        $searchedAll = $log['size'] <= $this->searchBytes;
+        if (!$searchedAll) {
+            fseek($handle, -$this->searchBytes, SEEK_END);
+            fgets($handle);
+        }
+        $lines = [];
+        $matches = 0;
+        while (($line = fgets($handle)) !== false) {
+            if (stripos($line, $query) === false) {
+                continue;
+            }
+            $matches++;
+            $lines[] = rtrim($line, "\r\n");
+            if (count($lines) > 2 * self::SHOWN_LINES) {
+                $lines = array_slice($lines, -self::SHOWN_LINES);
+            }
+        }
+        fclose($handle);
+        return $log + [
+            'lines' => array_slice($lines, -self::SHOWN_LINES),
+            'readable' => true,
+            'shortened' => $matches > self::SHOWN_LINES,
+            'matches' => $matches,
+            'searched_all' => $searchedAll,
+        ];
     }
 }

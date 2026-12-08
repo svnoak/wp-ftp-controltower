@@ -39,4 +39,16 @@ header('Content-Type: ' . $response['type']);
 if (isset($response['location'])) {
     header('Location: ' . $response['location']);
 }
-echo $response['body'];
+if (isset($response['file'])) {
+    header('Content-Disposition: attachment; filename="' . $response['filename'] . '"');
+    $size = @filesize($response['file']);
+    if ($size !== false) {
+        header('Content-Length: ' . $size);
+    }
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    readfile($response['file']);
+} else {
+    echo $response['body'];
+}

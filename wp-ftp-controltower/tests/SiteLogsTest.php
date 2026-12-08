@@ -114,7 +114,7 @@ return [
             'path' => 'wp-content/debug.log', 'kind' => 'debug', 'size' => 10, 'modified' => 0, 'readable' => true, 'shortened' => false,
             'lines' => ['PHP Fatal error: <script>alert(1)</script>', 'PHP Warning: careful', "bad \xff byte"],
         ]];
-        $html = Pages::siteLogs('main', $logs, [], 'token');
+        $html = Pages::siteLogs('main', $logs, [], '', 'token');
         assertSameValue(false, str_contains($html, '<script>alert'), 'escaped');
         assertContainsText('<span class="log-problem">PHP Fatal error: &lt;script&gt;', $html, 'problem line');
         assertContainsText('<span class="log-warning">PHP Warning: careful', $html, 'warning line');
@@ -123,7 +123,72 @@ return [
     },
 
     'logs page explains when no log exists' => function () {
-        $html = Pages::siteLogs('main', [], [], 'token');
+        $html = Pages::siteLogs('main', [], [], '', 'token');
         assertContainsText('No log files were found', $html, 'empty state');
+    },
+
+    'search finds matching lines anywhere in the file, ignoring case' => function () {
+        $root = temporaryTestFolder() . '/site';
+        $lines = ['PHP Fatal error: early one'];
+        for ($number = 1; $number <= 5000; $number++) {
+            $lines[] = 'PHP Notice: filler ' . $number;
+        }
+        $lines[] = 'php fatal ERROR: late one';
+        siteLogsWrite($root . '/wp-content/debug.log', implode("\n", $lines) . "\n");
+        $log = (new SiteLogs(siteLogsSite($root)))->read([], 'Fatal Error')['logs'][0];
+        assertSameValue(['PHP Fatal error: early one', 'php fatal ERROR: late one'], $log['lines'], 'lines');
+        assertSameValue(2, $log['matches'], 'matches');
+        assertSameValue(true, $log['searched_all'], 'searched all');
+        assertSameValue(false, $log['shortened'], 'shortened');
+    },
+
+    'search keeps the newest 200 matches and counts all of them' => function () {
+        $root = temporaryTestFolder() . '/site';
+        $lines = [];
+        for ($number = 1; $number <= 1000; $number++) {
+            $lines[] = 'hit ' . $number;
+        }
+        siteLogsWrite($root . '/wp-content/debug.log', implode("\n", $lines) . "\n");
+        $log = (new SiteLogs(siteLogsSite($root)))->read([], 'hit')['logs'][0];
+        assertSameValue(1000, $log['matches'], 'matches');
+        assertSameValue(200, count($log['lines']), 'shown');
+        assertSameValue('hit 801', $log['lines'][0], 'first shown');
+        assertSameValue('hit 1000', $log['lines'][199], 'last shown');
+        assertSameValue(true, $log['shortened'], 'shortened');
+    },
+
+    'search reads only the newest part of a huge file' => function () {
+        $root = temporaryTestFolder() . '/site';
+        siteLogsWrite($root . '/wp-content/debug.log', "needle old\n" . str_repeat("filler\n", 100) . "needle new\n");
+        $log = (new SiteLogs(siteLogsSite($root), 50))->read([], 'needle')['logs'][0];
+        assertSameValue(['needle new'], $log['lines'], 'lines');
+        assertSameValue(false, $log['searched_all'], 'searched all');
+    },
+
+    'locate gives only files the logs tab shows' => function () {
+        $base = temporaryTestFolder();
+        $root = $base . '/site';
+        siteLogsWrite($root . '/wp-content/debug.log', "debug\n");
+        siteLogsWrite($root . '/wp-content/plugins/shop/error_log', "plugin\n");
+        siteLogsWrite($base . '/secret.txt', "secret\n");
+        $logs = new SiteLogs(siteLogsSite($root));
+        assertSameValue(realpath($root . '/wp-content/debug.log'), $logs->locate('wp-content/debug.log'), 'debug log');
+        assertSameValue(null, $logs->locate('wp-content/plugins/shop/error_log'), 'unknown error_log without a health check');
+        assertSameValue(realpath($root . '/wp-content/plugins/shop/error_log'), $logs->locate('wp-content/plugins/shop/error_log', ['wp-content/plugins/shop/error_log']), 'error_log from the health check');
+        foreach (['wp-config.php', '../secret.txt', '/etc/passwd', 'wp-content/../wp-config.php', ''] as $path) {
+            assertSameValue(null, $logs->locate($path, [$path]), 'refused ' . $path);
+        }
+    },
+
+    'logs page marks search hits and escapes them' => function () {
+        $logs = [[
+            'path' => 'error_log', 'kind' => 'error', 'size' => 10, 'modified' => 0, 'readable' => true, 'shortened' => false,
+            'matches' => 1, 'searched_all' => true, 'lines' => ['a <b>Shop</b> shop'],
+        ]];
+        $html = Pages::siteLogs('my site', $logs, [], 'shop', 'token');
+        assertContainsText('a &lt;b&gt;<mark>Shop</mark>&lt;/b&gt; <mark>shop</mark>', $html, 'highlighted');
+        assertContainsText('1 matching line.', $html, 'count');
+        assertContainsText('value="shop"', $html, 'query kept in the form');
+        assertContainsText('href="?site=my%20site&amp;tab=logs&amp;download=error_log" download>Download full log</a>', $html, 'download link');
     },
 ];

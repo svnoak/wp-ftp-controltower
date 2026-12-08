@@ -356,8 +356,24 @@ class RequestHandler
                 }
             }
         }
-        $found = (new SiteLogs($site))->read($known);
-        return $this->html(200, Pages::siteLogs($site->name(), $found['logs'], $found['notes'], $this->session->csrfToken()));
+        $logs = new SiteLogs($site);
+        if (isset($_GET['download'])) {
+            return $this->downloadLog($site, $logs, $_GET['download'], $known);
+        }
+        $query = is_string($_GET['q'] ?? null) ? trim(substr($_GET['q'], 0, SiteLogs::MAX_QUERY_LENGTH)) : '';
+        session_write_close();
+        $found = $logs->read($known, $query);
+        return $this->html(200, Pages::siteLogs($site->name(), $found['logs'], $found['notes'], $query, $this->session->csrfToken()));
+    }
+
+    private function downloadLog(Site $site, SiteLogs $logs, $relative, array $known): array
+    {
+        $real = is_string($relative) ? $logs->locate($relative, $known) : null;
+        if ($real === null || !is_readable($real)) {
+            return $this->notFound();
+        }
+        $name = preg_replace('/[^A-Za-z0-9._-]+/', '-', trim($site->name(), '/') . '-' . str_replace('/', '-', $relative));
+        return ['status' => 200, 'type' => 'text/plain; charset=utf-8', 'body' => '', 'file' => $real, 'filename' => $name];
     }
 
     private function resetView(Site $site, $userId): array

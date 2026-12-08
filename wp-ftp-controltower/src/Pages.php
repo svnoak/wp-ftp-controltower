@@ -378,7 +378,7 @@ class Pages
         return self::siteTab($siteName, 'details', $html, $token);
     }
 
-    public static function siteLogs(string $siteName, array $logs, array $notes, string $token): string
+    public static function siteLogs(string $siteName, array $logs, array $notes, string $query, string $token): string
     {
         $html = '';
         foreach ($notes as $note) {
@@ -388,30 +388,70 @@ class Pages
             $html .= self::emptyState('check', 'No log files were found. WordPress writes wp-content/debug.log only when WP_DEBUG and WP_DEBUG_LOG are on in wp-config.php. PHP writes error_log files next to the script that failed.');
             return self::siteTab($siteName, 'logs', $html, $token);
         }
-        $html .= '<p class="muted">The newest lines of each log file, read just now. The newest line is at the bottom. Logs can hold personal data, such as email addresses and IP addresses.</p>';
+        $html .= self::logSearchForm($siteName, $query);
+        $html .= $query === ''
+            ? '<p class="muted">The newest lines of each log file, read just now. The newest line is at the bottom. Logs can hold personal data, such as email addresses and IP addresses.</p>'
+            : '<p class="muted">Lines that contain <strong>' . self::logText($query) . '</strong>, read just now. The newest line is at the bottom. <a href="?site=' . self::e(rawurlencode($siteName)) . '&amp;tab=logs">Show all lines</a></p>';
         foreach ($logs as $log) {
-            $title = $log['kind'] === 'debug' ? 'WordPress debug log' : 'PHP error log';
-            $facts = self::formatBytes((int) $log['size']) . ', changed ' . gmdate('Y-m-d H:i', (int) $log['modified']) . ' UTC';
-            $html .= '<section class="card log-file"><h2>' . $title . '</h2><p><code>' . self::e($log['path']) . '</code> <span class="muted">' . self::e($facts) . '</span></p>';
-            if (!$log['readable']) {
-                $html .= '<p class="error">The file could not be read. Check its permissions.</p></section>';
-                continue;
-            }
-            if ($log['lines'] === []) {
-                $html .= '<p class="muted">The file is empty.</p></section>';
-                continue;
-            }
-            if ($log['shortened']) {
-                $html .= '<p class="muted">Only the newest ' . count($log['lines']) . ' lines are shown. Download the file by FTP to read all of it.</p>';
-            }
-            $lines = '';
-            foreach ($log['lines'] as $line) {
-                $tone = self::logLineTone($line);
-                $lines .= '<span' . ($tone === null ? '' : ' class="log-' . $tone . '"') . '>' . self::logText($line) . "</span>\n";
-            }
-            $html .= '<pre class="log" tabindex="0">' . $lines . '</pre></section>';
+            $html .= self::logCard($siteName, $log, $query);
         }
         return self::siteTab($siteName, 'logs', $html, $token, ['log.js']);
+    }
+
+    private static function logSearchForm(string $siteName, string $query): string
+    {
+        return '<form class="log-search" method="get" action="./" role="search">' . self::hidden('site', $siteName) . self::hidden('tab', 'logs')
+            . '<div class="field"><label for="log-search">Search the logs</label>'
+            . '<input id="log-search" name="q" type="search" maxlength="' . SiteLogs::MAX_QUERY_LENGTH . '" value="' . self::logText($query) . '" placeholder="For example: Fatal error, or a plugin name"></div>'
+            . '<button type="submit">Search</button></form>';
+    }
+
+    private static function logCard(string $siteName, array $log, string $query): string
+    {
+        $title = $log['kind'] === 'debug' ? 'WordPress debug log' : 'PHP error log';
+        $facts = self::formatBytes((int) $log['size']) . ', changed ' . gmdate('Y-m-d H:i', (int) $log['modified']) . ' UTC';
+        $download = '?site=' . rawurlencode($siteName) . '&tab=logs&download=' . rawurlencode($log['path']);
+        $html = '<section class="card log-file"><div class="log-head"><h2>' . $title . '</h2>'
+            . ($log['readable'] ? '<a class="secondary" href="' . self::e($download) . '" download>Download full log</a>' : '') . '</div>'
+            . '<p><code>' . self::e($log['path']) . '</code> <span class="muted">' . self::e($facts) . '</span></p>';
+        if (!$log['readable']) {
+            return $html . '<p class="error">The file could not be read. Check its permissions.</p></section>';
+        }
+        if ($query !== '') {
+            $count = (int) $log['matches'];
+            $html .= '<p class="muted">' . ($count === 1 ? '1 matching line' : number_format($count) . ' matching lines')
+                . ($log['shortened'] ? ', the newest ' . count($log['lines']) . ' are shown' : '')
+                . ($log['searched_all'] ? '.' : ' in the newest ' . self::formatBytes(SiteLogs::SEARCH_BYTES) . ' of the file. Download the full log to search older lines.') . '</p>';
+            if ($count === 0) {
+                return $html . '</section>';
+            }
+        } elseif ($log['lines'] === []) {
+            return $html . '<p class="muted">The file is empty.</p></section>';
+        } elseif ($log['shortened']) {
+            $html .= '<p class="muted">Only the newest ' . count($log['lines']) . ' lines are shown. Download the full log to read all of it.</p>';
+        }
+        $lines = '';
+        foreach ($log['lines'] as $line) {
+            $tone = self::logLineTone($line);
+            $lines .= '<span' . ($tone === null ? '' : ' class="log-' . $tone . '"') . '>' . self::logHighlighted($line, $query) . "</span>\n";
+        }
+        return $html . '<pre class="log" tabindex="0">' . $lines . '</pre></section>';
+    }
+
+    private static function logHighlighted(string $line, string $query): string
+    {
+        if ($query === '') {
+            return self::logText($line);
+        }
+        $parts = preg_split('/(' . preg_quote($query, '/') . ')/i', $line, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($parts === false) {
+            return self::logText($line);
+        }
+        $html = '';
+        foreach ($parts as $index => $part) {
+            $html .= $index % 2 === 1 ? '<mark>' . self::logText($part) . '</mark>' : self::logText($part);
+        }
+        return $html;
     }
 
     private static function logLineTone(string $line): ?string

@@ -26,7 +26,9 @@ Follow the [installation guide](../docs/install.md).
 
 1. Choose a site. Open Logs.
 2. The tool shows the newest 200 lines of each log file: the WordPress debug log and PHP error_log files. Errors are red and warnings are brown.
-3. WordPress writes the debug log only when WP_DEBUG and WP_DEBUG_LOG are on in wp-config.php.
+3. To find something, enter a word in Search the logs, for example Fatal error or a plugin name. The tool shows the newest 200 lines that contain it and counts all of them. It searches the newest 50 MB of each file.
+4. To read a whole log, select Download full log.
+5. WordPress writes the debug log only when WP_DEBUG and WP_DEBUG_LOG are on in wp-config.php.
 
 The tool reads only files inside the site folder. It does not change or delete the logs.
 

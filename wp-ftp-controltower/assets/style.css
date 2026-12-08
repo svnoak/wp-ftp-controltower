@@ -1443,3 +1443,33 @@ pre.log .log-problem {
 pre.log .log-warning {
   color: var(--warning);
 }
+
+.log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.log-search {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) auto;
+  justify-content: start;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+pre.log mark {
+  border-radius: 2px;
+  background: var(--accent-tint);
+  color: var(--accent-hover);
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .log-search {
+    grid-template-columns: 1fr;
+  }
+}
