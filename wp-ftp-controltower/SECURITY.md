@@ -33,7 +33,7 @@ administrator's browser
 - If a person deletes data/admins.php, the setup opens again for anyone who has the setup code.
 - The tool sends no email, so the invite code travels through the channel that the administrator chooses.
 
-The tool stores only public keys. The change log page shows the newest 200 changes. The file data/changelog.php keeps all changes, without passwords or codes. If the tool cannot write the log, it refuses changes. Removing an administrator cancels the invitations that the person created.
+The tool stores only public keys. The change log page shows the newest 200 changes. The file data/changelog.php keeps all changes, without passwords or codes. If the tool cannot write the log, it refuses changes and log downloads. Log files can hold personal data, so each download is recorded with the administrator, the site and the file. Removing an administrator cancels the invitations that the person created.
 
 ## What was checked
 

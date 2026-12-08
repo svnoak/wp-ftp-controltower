@@ -257,11 +257,11 @@ class Pages
         foreach ($entries as $entry) {
             $rows .= '<tr><td data-label="Time">' . gmdate('Y-m-d H:i', $entry['time']) . '</td><td data-label="Administrator">' . self::e($entry['admin'])
                 . '</td><td data-label="Action"><span class="badge">' . self::e($entry['action']) . '</span></td><td data-label="Site">' . self::e($entry['site'])
-                . '</td><td data-label="User">' . self::e($entry['login']) . '</td></tr>';
+                . '</td><td data-label="User or file">' . self::e($entry['login']) . '</td></tr>';
         }
         $body = $rows === ''
             ? self::emptyState('clock', 'The change log is empty.')
-            : '<div class="card table-card"><table class="log"><thead><tr><th>Time (UTC)</th><th>Administrator</th><th>Action</th><th>Site</th><th>User</th></tr></thead><tbody>'
+            : '<div class="card table-card"><table class="log"><thead><tr><th>Time (UTC)</th><th>Administrator</th><th>Action</th><th>Site</th><th>User or file</th></tr></thead><tbody>'
                 . $rows . '</tbody></table></div>';
         return self::document('Change log', $body, $token, 'Change log');
     }

@@ -7,6 +7,7 @@ class RequestHandler
     private const LOGGED_ACTIONS = ['reset-password', 'add-user', 'remove-admin', 'cancel-invite', 'invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
     private const JSON_ACTIONS = ['invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
     private const CHANGE_LOG_UNAVAILABLE = 'The change log cannot be written, so no change is made. Ask the server administrator to fix the permissions of the data folder, then try again.';
+    private const CHANGE_LOG_DOWNLOAD_UNAVAILABLE = 'The change log cannot be written, so the log file is not downloaded. Ask the server administrator to fix the permissions of the data folder, then try again.';
     private const CHANGE_LOG_MISSING = 'The change is made, but it is missing from the change log. Ask the server administrator to fix the permissions of the data folder.';
 
     private ?string $changeLogNote = null;
@@ -71,7 +72,7 @@ class RequestHandler
             return $this->html(200, Pages::siteDetails($site->name(), $record, $this->session->csrfToken()));
         }
         if ($tab === 'logs') {
-            return $this->logsView($site);
+            return $this->logsView($site, $admin);
         }
         if ($tab === 'health') {
             $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
@@ -345,7 +346,7 @@ class RequestHandler
         return ['status' => 303, 'type' => self::HTML, 'body' => '', 'location' => '?page=admins'];
     }
 
-    private function logsView(Site $site): array
+    private function logsView(Site $site, array $admin): array
     {
         $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
         $known = [];
@@ -358,7 +359,7 @@ class RequestHandler
         }
         $logs = new SiteLogs($site);
         if (isset($_GET['download'])) {
-            return $this->downloadLog($site, $logs, $_GET['download'], $known);
+            return $this->downloadLog($site, $admin, $logs, $_GET['download'], $known);
         }
         $query = is_string($_GET['q'] ?? null) ? trim(substr($_GET['q'], 0, SiteLogs::MAX_QUERY_LENGTH)) : '';
         session_write_close();
@@ -366,11 +367,16 @@ class RequestHandler
         return $this->html(200, Pages::siteLogs($site->name(), $found['logs'], $found['notes'], $query, $this->session->csrfToken()));
     }
 
-    private function downloadLog(Site $site, SiteLogs $logs, $relative, array $known): array
+    private function downloadLog(Site $site, array $admin, SiteLogs $logs, $relative, array $known): array
     {
         $real = is_string($relative) ? $logs->locate($relative, $known) : null;
         if ($real === null || !is_readable($real)) {
             return $this->notFound();
+        }
+        try {
+            $this->changeLog->append(time(), $admin['name'], 'Downloaded log', $site->name(), $relative);
+        } catch (RuntimeException $error) {
+            return $this->message(503, self::CHANGE_LOG_DOWNLOAD_UNAVAILABLE);
         }
         $name = preg_replace('/[^A-Za-z0-9._-]+/', '-', trim($site->name(), '/') . '-' . str_replace('/', '-', $relative));
         return ['status' => 200, 'type' => 'text/plain; charset=utf-8', 'body' => '', 'file' => $real, 'filename' => $name];

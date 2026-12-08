@@ -1317,6 +1317,44 @@ return [
         });
     },
 
+    'downloading a log sends the whole file and writes a Downloaded log entry' => function () {
+        pagesLoggedIn(function ($client, $token, $app, $environment) {
+            $log = $environment['public'] . '/main/wp-content/debug.log';
+            @mkdir(dirname($log), 0700, true);
+            file_put_contents($log, str_repeat("old line\n", 300) . "PHP Fatal error: newest\n");
+            try {
+                $response = $client->get('/?site=main&tab=logs&download=wp-content%2Fdebug.log');
+                assertSameValue(200, $response['status'], 'status');
+                assertSameValue(file_get_contents($log), $response['body'], 'whole file');
+                assertContainsText('attachment', implode(', ', $response['headers']['content-disposition'] ?? []), 'attachment');
+                assertSameValue([['Alice', 'Downloaded log', 'main', 'wp-content/debug.log']], pagesLogRows($app, ['Downloaded log']), 'log entry');
+                assertSameValue(404, $client->get('/?site=main&tab=logs&download=wp-config.php')['status'], 'other file refused');
+                assertSameValue(1, count(pagesLogRows($app, ['Downloaded log'])), 'a refused download writes no entry');
+                $client->get('/?site=main&tab=logs&q=fatal');
+                assertSameValue(1, count(pagesLogRows($app, ['Downloaded log'])), 'a search writes no entry');
+            } finally {
+                unlink($log);
+            }
+        });
+    },
+
+    'when the change log cannot be written a log download is refused' => function () {
+        pagesLoggedIn(function ($client, $token, $app, $environment) {
+            $log = $environment['public'] . '/main/wp-content/debug.log';
+            @mkdir(dirname($log), 0700, true);
+            file_put_contents($log, "secret line\n");
+            try {
+                pagesBlockLog($app);
+                $response = $client->get('/?site=main&tab=logs&download=wp-content%2Fdebug.log');
+                assertSameValue(503, $response['status'], 'status');
+                pagesAssertRefusedForChangeLog($response, 'download');
+                assertSameValue(false, strpos($response['body'], 'secret line') !== false, 'no log content');
+            } finally {
+                unlink($log);
+            }
+        });
+    },
+
     'when the change log cannot be written a password reset and a new user are refused' => function () {
         pagesLoggedIn(function ($client, $token, $app, $environment) {
             pagesBlockLog($app);
