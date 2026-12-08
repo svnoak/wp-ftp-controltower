@@ -78,9 +78,13 @@ return [
         assertSameValue('problem', $results['debug_log']->status());
     },
 
-    'DISALLOW_FILE_EDIT missing flagged' => function () {
+    'file editor on reports ok with a tip' => function () {
         $results = configCheckRun(configCheckSalts());
-        assertSameValue('warning', $results['disallow_file_edit']->status());
+        assertSameValue('ok', $results['disallow_file_edit']->status());
+        assertSameValue(false, $results['disallow_file_edit']->value());
+        assertContainsText('WordPress default', $results['disallow_file_edit']->message());
+        assertContainsText('administrator', $results['disallow_file_edit']->message());
+        assertContainsText('turn it off in wp-config.php', $results['disallow_file_edit']->message());
     },
 
     'default salt text flagged' => function () {

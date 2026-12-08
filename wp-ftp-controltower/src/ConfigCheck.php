@@ -61,7 +61,7 @@ class ConfigCheck
         if ($config->healthDefine('DISALLOW_FILE_EDIT') === true) {
             return new CheckResult('disallow_file_edit', 'ok', true, 'The file editor in the dashboard is turned off.');
         }
-        return new CheckResult('disallow_file_edit', 'warning', false, 'The file editor in the dashboard is on. Turn it off, because an attacker who gets in can change code with it.');
+        return new CheckResult('disallow_file_edit', 'ok', false, 'The file editor is on, which is the WordPress default. To limit what a stolen administrator login can do, turn it off in wp-config.php.');
     }
 
     private function salts(WpConfig $config): CheckResult
