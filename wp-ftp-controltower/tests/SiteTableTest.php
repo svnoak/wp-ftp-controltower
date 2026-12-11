@@ -218,4 +218,16 @@ return [
         assertSameValue(['open'], siteTableNames($rows));
     },
 
+    'an accepted public file does not change a site summary' => function () {
+        $folder = temporaryTestFolder();
+        $store = new ResultStore($folder);
+        siteTableSave($store, 'warned', ['warning']);
+        $risks = new AcceptedRisks($folder);
+        $before = siteTableRowsWithRisks([siteTableSite('warned')], $store, $risks)[0];
+        $risks->accept('public_file:/backup.sql|2048|1700000000', 'all', '', 'Known.', 'Alice', SITE_TABLE_NOW);
+
+        $after = siteTableRowsWithRisks([siteTableSite('warned')], $store, $risks)[0];
+
+        assertSameValue([$before['status'], $before['findings']], [$after['status'], $after['findings']]);
+    },
 ];

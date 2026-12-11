@@ -23,7 +23,7 @@ foreach ($sites as $site) {
     }
 }
 try {
-    $scan->scanAccount($accountRoot, $sites);
+    $scan->scanAccount($accountRoot, $sites, $toolFolder);
     echo "Account: checked\n";
 } catch (Throwable $error) {
     $failed = true;

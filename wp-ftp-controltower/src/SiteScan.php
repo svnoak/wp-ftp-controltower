@@ -37,9 +37,9 @@ class SiteScan
         );
     }
 
-    public function scanAccount(string $accountRoot, array $sites): void
+    public function scanAccount(string $accountRoot, array $sites, string $toolFolder): void
     {
-        $this->store->saveAccount(($this->clock)(), $this->report->accountResults($accountRoot, $sites));
+        $this->store->saveAccount(($this->clock)(), $this->report->accountResults($accountRoot, $sites, $toolFolder));
     }
 
     private function userCount(Site $site): ?int

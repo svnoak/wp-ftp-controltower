@@ -4,7 +4,7 @@ class RequestHandler
 {
     private const HTML = 'text/html; charset=utf-8';
     private const DEFAULT_ROLE = 'subscriber';
-    private const LOGGED_ACTIONS = ['reset-password', 'add-user', 'accept-risk', 'undo-risk', 'remove-admin', 'cancel-invite', 'invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
+    private const LOGGED_ACTIONS = ['reset-password', 'add-user', 'accept-risk', 'undo-risk', 'accept-public-file', 'undo-public-file', 'remove-admin', 'cancel-invite', 'invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
     private const JSON_ACTIONS = ['invite-options', 'invite', 'join-options', 'join', 'register-options', 'register'];
     private const CHANGE_LOG_UNAVAILABLE = 'The change log cannot be written, so no change is made. Ask the server administrator to fix the permissions of the data folder, then try again.';
     private const CHANGE_LOG_DOWNLOAD_UNAVAILABLE = 'The change log cannot be written, so the log file is not downloaded. Ask the server administrator to fix the permissions of the data folder, then try again.';
@@ -52,6 +52,9 @@ class RequestHandler
         }
         if (($_GET['page'] ?? null) === 'log') {
             return $this->html(200, Pages::changeLog($this->changeLog->newest(200), $token));
+        }
+        if (($_GET['page'] ?? null) === 'public-files') {
+            return $this->html(200, Pages::publicFiles((new ResultStore($this->toolFolder . '/data'))->account(), (new AcceptedRisks($this->toolFolder . '/data'))->forSite(''), $token));
         }
         if (isset($_GET['page'])) {
             return $this->notFound();
@@ -117,6 +120,9 @@ class RequestHandler
         if ($action === 'check-site' || $action === 'check-account') {
             return $this->checkAction($action);
         }
+        if ($action === 'accept-public-file' || $action === 'undo-public-file') {
+            return $this->publicFileAction($action, $admin);
+        }
         $site = $this->findSite($_POST['site'] ?? null);
         if ($site === null) {
             return $this->notFound();
@@ -159,11 +165,9 @@ class RequestHandler
     private function acceptRisk(AcceptedRisks $risks, string $key, string $scope, Site $site, array $admin, string $title, string $logSite): array
     {
         $reason = trim($this->field('reason'));
-        if ($reason === '') {
-            return $this->message(400, 'Enter a reason for accepting this risk.');
-        }
-        if (mb_strlen($reason) > 500) {
-            return $this->message(400, 'Shorten the reason to 500 characters or fewer.');
+        $refusal = $this->reasonRefusal($reason);
+        if ($refusal !== null) {
+            return $refusal;
         }
         if (!$this->hasFinding($site->name(), $key)) {
             return $this->message(400, 'Only a warning or a problem can be accepted.');
@@ -171,6 +175,68 @@ class RequestHandler
         $risks->accept($key, $scope, $site->name(), $reason, $admin['name'], time());
         $this->logChange($admin['name'], 'Accepted risk', $logSite, '', $title . ': ' . $reason);
         return $this->redirect('?site=' . urlencode($site->name()) . '&tab=health');
+    }
+
+    private function reasonRefusal(string $reason): ?array
+    {
+        if ($reason === '') {
+            return $this->message(400, 'Enter a reason for accepting this risk.');
+        }
+        if (mb_strlen($reason) > 500) {
+            return $this->message(400, 'Shorten the reason to 500 characters or fewer.');
+        }
+        return null;
+    }
+
+    private function publicFileAction(string $action, array $admin): array
+    {
+        $key = $this->field('key');
+        $risks = new AcceptedRisks($this->toolFolder . '/data');
+        $redirect = '?page=public-files';
+        try {
+            if ($action === 'undo-public-file') {
+                if (strpos($key, 'public_file:') !== 0) {
+                    return $this->message(400, 'Only a public file can be undone.');
+                }
+                if ($risks->undo($key, 'all', '')) {
+                    $this->logChange($admin['name'], 'Undid accepted risk', '', '', preg_replace('/^public_file:(.*)\|\d+\|\d+$/s', '$1', $key));
+                }
+                return $this->redirect($redirect);
+            }
+            $reason = trim($this->field('reason'));
+            $refusal = $this->reasonRefusal($reason);
+            if ($refusal !== null) {
+                return $refusal;
+            }
+            $path = $this->publicFilePath($key);
+            if ($path === null) {
+                return $this->message(400, 'Only a listed public file can be accepted.');
+            }
+            $risks->accept($key, 'all', '', $reason, $admin['name'], time());
+            $this->logChange($admin['name'], 'Accepted risk', '', '', $path . ': ' . $reason);
+            return $this->redirect($redirect);
+        } catch (RuntimeException $error) {
+            return $this->message(500, 'The change could not be saved. Check that the data folder of this tool can be written.');
+        }
+    }
+
+    private function publicFilePath(string $key): ?string
+    {
+        if (strpos($key, 'public_file:') !== 0) {
+            return null;
+        }
+        $account = (new ResultStore($this->toolFolder . '/data'))->account();
+        foreach ($account['results'] ?? [] as $result) {
+            if ($result->key() !== 'public_files') {
+                continue;
+            }
+            foreach ($result->value()['files'] ?? [] as $file) {
+                if (($file['key'] ?? null) === $key) {
+                    return $file['path'];
+                }
+            }
+        }
+        return null;
     }
 
     private function hasFinding(string $siteName, string $key): bool
@@ -334,7 +400,7 @@ class RequestHandler
         $scan = new SiteScan('time', $store, new HealthReport('time'));
         try {
             if ($action === 'check-account') {
-                $scan->scanAccount($root, $sites);
+                $scan->scanAccount($root, $sites, $this->toolFolder);
             } else {
                 $scan->scanSite($site, $sites, $root);
             }
@@ -368,8 +434,9 @@ class RequestHandler
         $store = new ResultStore($this->toolFolder . '/data');
         $search = is_string($_GET['q'] ?? null) ? $_GET['q'] : '';
         $filter = in_array($_GET['filter'] ?? null, ['attention', 'unchecked'], true) ? $_GET['filter'] : 'all';
-        $rows = SiteTable::rows($sites, $store, time(), $search, $filter, new AcceptedRisks($this->toolFolder . '/data'));
-        return $this->html(200, Pages::siteList($rows, count($sites), $store->account(), $search, $filter, $token));
+        $risks = new AcceptedRisks($this->toolFolder . '/data');
+        $rows = SiteTable::rows($sites, $store, time(), $search, $filter, $risks);
+        return $this->html(200, Pages::siteList($rows, count($sites), $store->account(), $search, $filter, $token, $risks->forSite('')));
     }
 
     private function adminsView(array $admin, string $token): array

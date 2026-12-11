@@ -6,6 +6,7 @@ class SiteWalk
     private string $realRoot;
     private Budget $budget;
     private array $callbacks = [];
+    private $folderCallback = null;
     private array $unreadableFolders = [];
     private bool $stoppedEarly = false;
 
@@ -19,6 +20,11 @@ class SiteWalk
     public function onFile(callable $callback): void
     {
         $this->callbacks[] = $callback;
+    }
+
+    public function onFolder(callable $callback): void
+    {
+        $this->folderCallback = $callback;
     }
 
     public function run(): void
@@ -56,6 +62,9 @@ class SiteWalk
                 continue;
             }
             if (is_dir($path)) {
+                if ($this->folderCallback !== null && !($this->folderCallback)($path)) {
+                    continue;
+                }
                 $this->walk($path);
                 continue;
             }

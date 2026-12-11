@@ -469,6 +469,35 @@ function pagesAcceptedFor(array $app, string $site = 'main'): array
     return (new AcceptedRisks($app['dir'] . '/data'))->forSite($site);
 }
 
+function pagesPublicFileKey(): string
+{
+    return 'public_file:backup.sql|2048|1700000000';
+}
+
+function pagesSavePublicFiles(array $app, array $changes = [], bool $partial = false): void
+{
+    $files = [['path' => 'backup.sql', 'kind' => 'database', 'size' => 2048, 'modified' => 1700000000, 'reason' => 'Dump file.', 'key' => pagesPublicFileKey()]];
+    $value = $changes + ['files' => $files, 'more' => false, 'unreadable' => []];
+    (new ResultStore($app['dir'] . '/data'))->saveAccount(time(), [new CheckResult('public_files', 'warning', $value, 'Public files found.', $partial)]);
+}
+
+// Returns the account panel section of the home page.
+function pagesAccountPanel(string $html): string
+{
+    preg_match('/<section class="card account-panel".*?<\/section>/s', $html, $match);
+    return $match[0] ?? '';
+}
+
+function pagesPublicFileFields(string $token, array $changes = []): array
+{
+    return $changes + ['action' => 'accept-public-file', 'key' => pagesPublicFileKey(), 'reason' => 'Needed by the shop', 'csrf_token' => $token];
+}
+
+function pagesAcceptedPublicFiles(array $app): array
+{
+    return (new AcceptedRisks($app['dir'] . '/data'))->forSite('');
+}
+
 function pagesSavedForAccepting(array $app): void
 {
     pagesSaveSite($app, 'main', time() - 60, 1, pagesSavedResults());
@@ -2537,6 +2566,78 @@ return [
         });
     },
 
+    'accepting a public file stores it' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            $response = $client->post('/', pagesPublicFileFields($token));
+            assertSameValue(303, $response['status'], 'status');
+            $accepted = pagesAcceptedPublicFiles($app)[pagesPublicFileKey()] ?? null;
+            assertSameValue(['all', 'Needed by the shop'], [$accepted['scope'] ?? null, $accepted['reason'] ?? null], 'stored');
+            $entry = pagesChangeLog($app)->newest(1)[0];
+            assertSameValue('Accepted risk', $entry['action'], 'action');
+            assertContainsText('backup.sql', $entry['detail'] ?? '', 'path');
+            assertContainsText('Needed by the shop', $entry['detail'] ?? '', 'reason');
+        });
+    },
+
+    'accepting a public file needs a reason' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            assertSameValue(400, $client->post('/', pagesPublicFileFields($token, ['reason' => '  ']))['status'], 'status');
+            assertSameValue([], pagesAcceptedPublicFiles($app), 'nothing saved');
+        });
+    },
+
+    'a public file reason over 500 characters is refused' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            assertSameValue(400, $client->post('/', pagesPublicFileFields($token, ['reason' => str_repeat('a', 501)]))['status'], 'status');
+            assertSameValue([], pagesAcceptedPublicFiles($app), 'nothing saved');
+        });
+    },
+
+    'only a listed public file can be accepted' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            foreach (['public_file:/other.sql|1|1', 'salts'] as $key) {
+                assertSameValue(400, $client->post('/', pagesPublicFileFields($token, ['key' => $key]))['status'], 'status ' . $key);
+            }
+            assertSameValue([], pagesAcceptedPublicFiles($app), 'nothing saved');
+        });
+    },
+
+    'undoing a public file removes it' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept(pagesPublicFileKey(), 'all', '', 'Known.', 'Alice', time());
+            $response = $client->post('/', ['action' => 'undo-public-file', 'key' => pagesPublicFileKey(), 'csrf_token' => $token]);
+            assertSameValue(303, $response['status'], 'status');
+            assertSameValue([], pagesAcceptedPublicFiles($app), 'removed');
+            assertSameValue(1, count(pagesLogRows($app, ['Undid accepted risk'])), 'logged');
+        });
+    },
+
+    'public file actions need a valid form token' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept(pagesPublicFileKey(), 'all', '', 'Known.', 'Alice', time());
+            assertSameValue(403, $client->post('/', pagesPublicFileFields('wrong'))['status'], 'accept');
+            assertSameValue(403, $client->post('/', ['action' => 'undo-public-file', 'key' => pagesPublicFileKey(), 'csrf_token' => 'wrong'])['status'], 'undo');
+            assertSameValue(1, count(pagesAcceptedPublicFiles($app)), 'unchanged');
+        });
+    },
+
+    'public file actions need a writable change log' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept(pagesPublicFileKey(), 'all', '', 'Known.', 'Alice', time());
+            pagesBlockLog($app);
+            assertSameValue(503, $client->post('/', pagesPublicFileFields($token))['status'], 'accept');
+            assertSameValue(503, $client->post('/', ['action' => 'undo-public-file', 'key' => pagesPublicFileKey(), 'csrf_token' => $token])['status'], 'undo');
+            assertSameValue(1, count(pagesAcceptedPublicFiles($app)), 'unchanged');
+        });
+    },
+
     'a site without users has no Users tab' => function () {
         $pages = [
             Pages::siteHealth('shop', null, false, 0, 'token', null, false),
@@ -2665,4 +2766,162 @@ return [
         });
     },
 
+    'the public files page lists each open file' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            $response = $client->get('/?page=public-files');
+            assertSameValue(200, $response['status'], 'status');
+            $html = $response['body'];
+            foreach (['backup.sql', 'Database file', '2048', gmdate('Y-m-d', 1700000000), 'Dump file.', 'name="reason"', 'value="accept-public-file"', 'name="csrf_token" value="' . $token . '"'] as $text) {
+                assertContainsText($text, $html, $text);
+            }
+        });
+    },
+
+    'an accepted public file moves to the accepted list' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            $client->post('/', pagesPublicFileFields($token));
+            $html = $client->get('/?page=public-files')['body'];
+            assertContainsText('Needed by the shop', $html, 'reason');
+            assertContainsText('value="undo-public-file"', $html, 'undo form');
+            assertSameValue(false, str_contains($html, 'value="accept-public-file"'), 'no accept form');
+            assertSameValue(false, str_contains($html, '<h2>Open files</h2>'), 'no open section');
+            assertSameValue(1, substr_count($html, '<strong>backup.sql</strong>'), 'path listed once');
+            assertContainsText('Accepted until the file changes.', $html, 'accepted note');
+        });
+    },
+
+    'the public files page says when the scan stopped early' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app, [], true);
+            assertContainsText('stopped early', $client->get('/?page=public-files')['body'], 'partial');
+        });
+    },
+
+    'the public files page says when more files exist' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app, ['more' => true]);
+            assertContainsText('The list shows the first 500 files.', $client->get('/?page=public-files')['body'], 'more');
+        });
+    },
+
+    'the public files page lists folders it could not check' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app, ['unreadable' => ['private/area']]);
+            assertContainsText('private/area', $client->get('/?page=public-files')['body'], 'folder');
+        });
+    },
+
+    'the public files page explains what public means' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            assertContainsText('no .htaccess file blocks', $client->get('/?page=public-files')['body'], 'explanation');
+        });
+    },
+
+    'the public files page before the first check' => function () {
+        pagesLoggedIn(function ($client) {
+            $response = $client->get('/?page=public-files');
+            assertSameValue(200, $response['status'], 'status');
+            assertContainsText('not been checked', $response['body'], 'empty state');
+        });
+    },
+
+    'the public files page needs a login' => function () {
+        pagesWithApp([], function ($app) {
+            pagesSavePublicFiles($app);
+            $response = (new PagesClient($app))->get('/?page=public-files');
+            assertSameValue(false, str_contains($response['body'], 'backup.sql'), 'no list');
+        });
+    },
+
+    'the account panel links to the public files page' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            $panel = pagesAccountPanel($client->get('/')['body']);
+            assertContainsText('1 public file needs a decision.', $panel, 'count');
+            assertContainsText('badge warning', $panel, 'badge');
+            assertContainsText('page=public-files', $panel, 'link');
+            assertSameValue(false, str_contains($panel, 'backup.sql'), 'no path');
+        });
+    },
+
+    'the account panel is ok when every listed file is accepted' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            $client->post('/', pagesPublicFileFields($token));
+            $panel = pagesAccountPanel($client->get('/')['body']);
+            assertContainsText('badge ok', $panel, 'ok');
+            pagesSavePublicFiles($app, ['more' => true]);
+            assertContainsText('badge warning', pagesAccountPanel($client->get('/')['body']), 'more stays warning');
+        });
+    },
+
+    'the account panel says when the public files scan stopped early' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app, [], true);
+            $panel = pagesAccountPanel($client->get('/')['body']);
+            assertContainsText('stopped early', $panel, 'partial');
+            assertContainsText('badge warning', $panel, 'partial badge');
+        });
+    },
+
+    'the account panel counts several public files' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app, ['files' => []]);
+            assertContainsText('0 public files need a decision.', pagesAccountPanel($client->get('/')['body']), 'plural');
+        });
+    },
+
+    'the home page and the public files page survive a result that has no file list' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            (new ResultStore($app['dir'] . '/data'))->saveAccount(time(), [new CheckResult('public_files', 'unknown', null, 'The public files could not be checked.')]);
+            $home = $client->get('/');
+            assertSameValue(200, $home['status'], 'home status');
+            assertContainsText('The public files could not be checked.', pagesAccountPanel($home['body']), 'home message');
+            assertContainsText('badge unknown', pagesAccountPanel($home['body']), 'home badge');
+            $page = $client->get('/?page=public-files');
+            assertSameValue(200, $page['status'], 'page status');
+            assertContainsText('The public files could not be checked.', $page['body'], 'page message');
+            assertSameValue(false, str_contains($page['body'], '<h2>Open files</h2>'), 'no list');
+        });
+    },
+
+    'the public files page names each kind in words and the list limit' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            $kinds = ['mail' => 'Mail file', 'archive' => 'Archive or backup', 'database' => 'Database file', 'secret' => 'Secret file', 'leftover' => 'Editor leftover', 'document' => 'Document', 'script' => 'Script'];
+            $files = [];
+            foreach (array_keys($kinds) as $kind) {
+                $files[] = ['path' => $kind . '.x', 'kind' => $kind, 'size' => 1, 'modified' => 1700000000, 'reason' => 'r', 'key' => 'public_file:' . $kind . '.x|1|1700000000'];
+            }
+            pagesSavePublicFiles($app, ['files' => $files, 'more' => true]);
+            $html = $client->get('/?page=public-files')['body'];
+            foreach ($kinds as $label) {
+                assertContainsText($label . ',', $html, $label);
+            }
+            assertContainsText('The list shows the first 500 files.', $html, 'limit');
+        });
+    },
+
+    'undoing a public file needs the public file prefix' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            $response = $client->post('/', ['action' => 'undo-public-file', 'key' => 'salts', 'csrf_token' => $token]);
+            assertSameValue(400, $response['status'], 'status');
+        });
+    },
+
+    'undoing a public file logs its path' => function () {
+        pagesLoggedIn(function ($client, $token, $app) {
+            pagesSavePublicFiles($app);
+            (new AcceptedRisks($app['dir'] . '/data'))->accept(pagesPublicFileKey(), 'all', '', 'Known.', 'Alice', time());
+            $client->post('/', ['action' => 'undo-public-file', 'key' => pagesPublicFileKey(), 'csrf_token' => $token]);
+            assertContainsText('backup.sql', pagesChangeLog($app)->newest(1)[0]['detail'] ?? '', 'path');
+        });
+    },
+
+    'the public files check has a product title' => function () {
+        assertSameValue('Public files', Pages::checkTitle('public_files'), 'title');
+    },
 ];

@@ -32,6 +32,7 @@ class Pages
         'overview' => 'Site overview',
         'plugin_updates' => 'Plugin updates',
         'plugins' => 'Plugins',
+        'public_files' => 'Public files',
         'revisions' => 'Saved page revisions',
         'risky_files' => 'Risky files',
         'salts' => 'Security keys',
@@ -99,7 +100,7 @@ class Pages
         return self::document('Log in', $body, $token, null, ['passkey.js']);
     }
 
-    public static function siteList(array $rows, int $siteCount, ?array $account, string $search, string $filter, string $token): string
+    public static function siteList(array $rows, int $siteCount, ?array $account, string $search, string $filter, string $token, array $acceptedFiles = []): string
     {
         if ($siteCount === 0) {
             return self::document('Sites', self::emptyState('globe', 'No WordPress site was found. Put a site in the folder that holds this tool, or in a folder up to two levels below it, and reload this page.'), $token, 'Sites');
@@ -112,7 +113,7 @@ class Pages
         $body .= $rows === [] ? self::emptyState('globe', 'No site matches your search.') : self::overviewTable($rows);
         $scoped = $search !== '' || $filter !== 'all';
         $button = '<button type="button" class="primary" data-check-all' . ($scoped ? ' data-skip-account' : '') . '>' . ($scoped ? 'Check these sites' : 'Check all sites') . '</button>';
-        return self::document('Sites', $body . self::accountPanel($account), $token, 'Sites', ['check-all.js'], null, $count . $button . '<p class="check-progress" aria-live="polite"></p>');
+        return self::document('Sites', $body . self::accountPanel($account, $acceptedFiles), $token, 'Sites', ['check-all.js'], null, $count . $button . '<p class="check-progress" aria-live="polite"></p>');
     }
 
     private static function overviewForm(string $search, string $filter): string
@@ -151,10 +152,14 @@ class Pages
             . $body . '</tbody></table></div>';
     }
 
-    private static function accountPanel(?array $account): string
+    private static function accountPanel(?array $account, array $acceptedFiles): string
     {
         $items = '';
         foreach ($account['results'] ?? [] as $result) {
+            if ($result->key() === 'public_files') {
+                $items .= self::publicFilesSummary($result, $acceptedFiles);
+                continue;
+            }
             $items .= '<li><span class="badge ' . $result->status() . '">' . self::STATUS_LABELS[$result->status()] . '</span>'
                 . '<span>' . self::e($result->message()) . '</span></li>';
         }
@@ -162,6 +167,88 @@ class Pages
             ? '<p>The account has not been checked yet.</p>'
             : '<ul class="rows">' . $items . '</ul><p class="muted">Checked ' . self::utc($account['checked_at']) . '</p>';
         return '<section class="card account-panel"><h2>Account</h2>' . $content . '</section>';
+    }
+
+    private const PUBLIC_FILE_KINDS = [
+        'mail' => 'Mail file', 'archive' => 'Archive or backup', 'database' => 'Database file', 'secret' => 'Secret file',
+        'leftover' => 'Editor leftover', 'document' => 'Document', 'script' => 'Script',
+    ];
+
+    private static function hasPublicFileList(CheckResult $result): bool
+    {
+        return is_array($result->value()['files'] ?? null);
+    }
+
+    private static function openPublicFiles(CheckResult $result, array $acceptedFiles): array
+    {
+        return array_values(array_filter($result->value()['files'] ?? [], fn ($file) => !isset($acceptedFiles[$file['key']])));
+    }
+
+    private static function publicFilesSummary(CheckResult $result, array $acceptedFiles): string
+    {
+        $link = '<a href="?page=public-files">View public files</a>';
+        if (!self::hasPublicFileList($result)) {
+            return '<li><span class="badge ' . $result->status() . '">' . self::STATUS_LABELS[$result->status()] . '</span><span>' . self::e($result->message()) . ' ' . $link . '</span></li>';
+        }
+        $open = count(self::openPublicFiles($result, $acceptedFiles));
+        $status = $open === 0 && !$result->value()['more'] && !$result->isPartial() ? 'ok' : 'warning';
+        return '<li><span class="badge ' . $status . '">' . self::STATUS_LABELS[$status] . '</span><span>' . $open . ($open === 1 ? ' public file needs' : ' public files need') . ' a decision. '
+            . ($result->isPartial() ? 'The check stopped early. ' : '') . $link . '</span></li>';
+    }
+
+    public static function publicFiles(?array $account, array $acceptedFiles, string $token): string
+    {
+        $result = null;
+        foreach ($account['results'] ?? [] as $candidate) {
+            if ($candidate->key() === 'public_files') {
+                $result = $candidate;
+            }
+        }
+        if ($result === null) {
+            return self::document('Public files', self::emptyState('globe', 'The account has not been checked for public files yet. Check all sites to run the check.'), $token, 'Sites', [], ['./', 'Sites']);
+        }
+        $value = $result->value();
+        $body = '<p>A public file is a file that anyone can open with its web address, because no .htaccess file blocks it.</p>';
+        if (!self::hasPublicFileList($result)) {
+            $body .= '<p class="callout">' . self::e($result->message()) . '</p>';
+            return self::document('Public files', $body, $token, 'Sites', [], ['./', 'Sites']);
+        }
+        if ($result->isPartial()) {
+            $body .= '<p class="callout">The check stopped early, so more public files can exist.</p>';
+        }
+        if ($value['more']) {
+            $body .= '<p class="callout">The list shows the first ' . PublicFiles::FILE_LIMIT . ' files.</p>';
+        }
+        $rows = '';
+        foreach (self::openPublicFiles($result, $acceptedFiles) as $file) {
+            $rows .= '<li><strong>' . self::e($file['path']) . '</strong>'
+                . '<p>' . self::PUBLIC_FILE_KINDS[$file['kind']] . ', ' . (int) $file['size'] . ' bytes, changed ' . gmdate('Y-m-d', $file['modified']) . '</p>'
+                . '<p>' . self::e($file['reason']) . '</p>'
+                . '<form class="accept-risk" method="post">' . self::hidden('action', 'accept-public-file') . self::hidden('key', $file['key']) . self::hidden('csrf_token', $token)
+                . '<div class="field"><label>Reason for accepting this file<input type="text" name="reason" maxlength="500" required></label></div>'
+                . '<button type="submit">Accept risk</button></form></li>';
+        }
+        $body .= $rows === '' ? '' : '<section class="card"><h2>Open files</h2><ul class="check-list">' . $rows . '</ul></section>';
+        $accepted = '';
+        foreach ($value['files'] as $file) {
+            if (!isset($acceptedFiles[$file['key']])) {
+                continue;
+            }
+            $risk = $acceptedFiles[$file['key']];
+            $accepted .= '<li><strong>' . self::e($file['path']) . '</strong><p>' . self::e($risk['reason']) . '</p>'
+                . '<p class="muted">Accepted by ' . self::e($risk['admin']) . ' on ' . gmdate('Y-m-d', $risk['time']) . '</p>'
+                . '<form class="undo-risk" method="post">' . self::hidden('action', 'undo-public-file') . self::hidden('key', $file['key']) . self::hidden('csrf_token', $token)
+                . '<button type="submit">Undo</button></form></li>';
+        }
+        $body .= $accepted === '' ? '' : '<section class="card"><h2>Accepted files</h2><p>Accepted until the file changes.</p><ul class="check-list">' . $accepted . '</ul></section>';
+        if ($value['unreadable'] !== []) {
+            $folders = '';
+            foreach ($value['unreadable'] as $folder) {
+                $folders .= '<li>' . self::e($folder) . '</li>';
+            }
+            $body .= '<section class="card"><h2>Folders that could not be read</h2><ul class="check-list">' . $folders . '</ul></section>';
+        }
+        return self::document('Public files', $body, $token, 'Sites', [], ['./', 'Sites']);
     }
 
     private static function htaccessTitle(string $key): ?string

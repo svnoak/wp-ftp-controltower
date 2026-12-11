@@ -119,4 +119,37 @@ return [
         siteWalkCollect($short);
         assertSameValue(true, $short->isPartial(), 'files left');
     },
+
+    'stops at once after the budget is exhausted' => function () {
+        $root = temporaryTestFolder() . '/site';
+        siteWalkFile($root . '/a/one.php');
+        siteWalkFile($root . '/a/b/two.php');
+        siteWalkFile($root . '/a/b/c/three.php');
+        siteWalkFile($root . '/z.php');
+        $walk = new SiteWalk($root, new Budget(10, 1, function () {
+            return 100;
+        }));
+        $seenAfterExhaustion = 0;
+        $exhausted = false;
+        $walk->onFile(function (SplFileInfo $file) use (&$seenAfterExhaustion, &$exhausted) {
+            if ($exhausted) {
+                $seenAfterExhaustion++;
+            }
+            $exhausted = true;
+        });
+        $walk->run();
+        assertSameValue(0, $seenAfterExhaustion, 'files reported after exhaustion');
+        assertSameValue(true, $walk->isPartial(), 'walk stopped early');
+    },
+
+    'onFolder returning false skips that folder' => function () {
+        $root = temporaryTestFolder() . '/site';
+        siteWalkFile($root . '/skip/hidden.php');
+        siteWalkFile($root . '/keep/shown.php');
+        $walk = new SiteWalk($root, new Budget());
+        $walk->onFolder(function (string $folder) {
+            return basename($folder) !== 'skip';
+        });
+        assertSameValue(['shown.php'], siteWalkCollect($walk), 'files reported');
+    },
 ];

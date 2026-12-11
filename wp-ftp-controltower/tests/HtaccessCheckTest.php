@@ -204,6 +204,34 @@ return [
         assertSameValue(false, HtaccessCheck::denies($apache24, 'wp-config.php'), 'other file');
     },
 
+    'blocks reads the rules scoped to the file name' => function () {
+        $text = "<Files \".env\">\nRequire all denied\n</Files>\n";
+        assertSameValue(true, HtaccessCheck::blocks($text, '.env'), 'named file');
+        assertSameValue(null, HtaccessCheck::blocks($text, 'a.txt'), 'other file');
+        $match = "<FilesMatch \"\\.sql$\">\nRequire all denied\n</FilesMatch>\n";
+        assertSameValue(true, HtaccessCheck::blocks($match, 'a.sql'), 'files match');
+        assertSameValue(true, HtaccessCheck::blocks("<Files *.sql>\nRequire all denied\n</Files>\n", 'a.sql'), 'files wildcard');
+        assertSameValue(true, HtaccessCheck::blocks("<Files ~ \"\\.sql$\">\nRequire all denied\n</Files>\n", 'a.sql'), 'files regex');
+        assertSameValue(true, HtaccessCheck::blocks("<Files \"backup.*\">\nRequire all denied\n</Files>\n", 'backup.zip'), 'quoted wildcard');
+    },
+
+    'blocks reads the top-level directives' => function () {
+        assertSameValue(true, HtaccessCheck::blocks("Deny from all\n", 'a.txt'), 'deny from all');
+        assertSameValue(false, HtaccessCheck::blocks("Require all granted\n", 'a.txt'), 'require granted');
+        assertSameValue(false, HtaccessCheck::blocks("Allow from all\n", 'a.txt'), 'allow from all');
+        assertSameValue(null, HtaccessCheck::blocks('', 'a.txt'), 'empty text');
+        assertSameValue(
+            false,
+            HtaccessCheck::blocks("Require all denied\nRequire all granted\n", 'a.txt'),
+            'grant and deny'
+        );
+        assertSameValue(
+            true,
+            HtaccessCheck::blocks("<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n", 'a.txt'),
+            'IfModule wrapper'
+        );
+    },
+
     'wp-config.php protection is checked only in the site root file' => function () {
         assertSameValue(false, in_array('wp_config_unprotected', htaccessKeys(HTACCESS_WP_DEFAULT, 'uploads'), true));
         assertSameValue(true, in_array('wp_config_unprotected', htaccessKeys(HTACCESS_WP_DEFAULT, 'site_root'), true));

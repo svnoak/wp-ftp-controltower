@@ -135,7 +135,7 @@ return [
         file_put_contents($account . '/old-copy/wp-load.php', "<?php\n");
         file_put_contents($account . '/old-copy/wp-config.php', "<?php\n");
         $site = siteScanSite($account . '/known', siteScanUnusableDatabaseSource());
-        siteScanBuild($account . '/data')->scanAccount($account, [$site]);
+        siteScanBuild($account . '/data')->scanAccount($account, [$site], $account . '/tool');
         $record = (new ResultStore($account . '/data'))->account();
         assertTrueValue($record !== null, 'account record saved');
         assertSameValue(SITE_SCAN_NOW, $record['checked_at'], 'clock time');

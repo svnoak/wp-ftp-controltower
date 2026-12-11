@@ -50,13 +50,14 @@ class HealthReport
         return $this->sorted($results);
     }
 
-    public function accountResults(string $accountRoot, array $sites): array
+    public function accountResults(string $accountRoot, array $sites, string $toolFolder): array
     {
         $paths = array_map(fn(Site $site) => $site->path(), $sites);
-        return [
-            SiteFiles::leftoverInstalls($accountRoot, $paths),
-            (new DatabaseBloat())->unusedDatabases($sites),
-        ];
+        $results = [];
+        $this->guarded($results, 'leftover_installs', fn() => [SiteFiles::leftoverInstalls($accountRoot, $paths)]);
+        $this->guarded($results, 'unused_databases', fn() => [(new DatabaseBloat())->unusedDatabases($sites)]);
+        $this->guarded($results, 'public_files', fn() => [PublicFiles::check($accountRoot, $sites, $toolFolder, new Budget(PublicFiles::deadlineSeconds((int) ini_get('max_execution_time')), 100000))]);
+        return $results;
     }
 
     private function databaseResults(array &$results, Site $site, array $allSites, int $now): void

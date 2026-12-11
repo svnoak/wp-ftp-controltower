@@ -160,7 +160,7 @@ return [
         file_put_contents($account . '/old-copy/wp-config.php', "<?php\n");
         $known = healthReportUnusableDatabaseSite($account . '/known');
         $report = new HealthReport(function () { return HEALTH_REPORT_NOW; });
-        $byKey = healthReportByKey($report->accountResults($account, [$known]));
+        $byKey = healthReportByKey($report->accountResults($account, [$known], $account . '/tool'));
         assertTrueValue(isset($byKey['leftover_installs']), 'leftover result present');
         assertSameValue('warning', $byKey['leftover_installs']->status());
         assertContainsText('old-copy', json_encode($byKey['leftover_installs']->value()), 'lists the folder');
@@ -231,4 +231,32 @@ return [
         assertContainsText('phpinfo.php', json_encode($byKey['leftover_files']->value()), 'lists phpinfo.php');
     },
 
+    'account results include public files and skip the tool folder' => function () {
+        $account = temporaryTestFolder();
+        mkdir($account . '/tool', 0777, true);
+        file_put_contents($account . '/dump.sql', "x\n");
+        file_put_contents($account . '/tool/own.sql', "x\n");
+        $report = new HealthReport(function () { return HEALTH_REPORT_NOW; });
+        $byKey = healthReportByKey($report->accountResults($account, [], $account . '/tool'));
+        assertTrueValue(isset($byKey['public_files']), 'public files result present');
+        $text = json_encode($byKey['public_files']->value());
+        assertContainsText('dump.sql', $text, 'account file listed');
+        assertTrueValue(strpos($text, 'own.sql') === false, 'tool folder skipped');
+    },
+
+    'a failing account check keeps the public files result' => function () {
+        $account = temporaryTestFolder();
+        file_put_contents($account . '/dump.sql', "x\n");
+        $failing = new class ($account . '/site', 'site', null, null) extends Site {
+            public function databaseSettings(): ?SiteDatabaseSettings
+            {
+                throw new RuntimeException('broken');
+            }
+        };
+        $report = new HealthReport(function () { return HEALTH_REPORT_NOW; });
+        $byKey = healthReportByKey($report->accountResults($account, [$failing], $account . '/tool'));
+        assertTrueValue(isset($byKey['public_files']), 'public files result kept');
+        assertTrueValue(isset($byKey['unused_databases']), 'failed check reports unknown');
+        assertSameValue('unknown', $byKey['unused_databases']->status());
+    },
 ];

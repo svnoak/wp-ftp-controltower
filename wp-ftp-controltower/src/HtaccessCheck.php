@@ -42,6 +42,28 @@ class HtaccessCheck
         return false;
     }
 
+    public static function blocks(string $text, string $filename): ?bool
+    {
+        $scoped = '';
+        foreach (self::fileBlocks($text) as $block) {
+            if (self::blockMatches($block, $filename)) {
+                $scoped .= $block['body'] . "\n";
+            }
+        }
+        $topLevel = preg_replace('/<(Files|FilesMatch)\s+[^>]+>.*?<\/\1>/is', '', $text);
+        return self::accessDirective($scoped) ?? self::accessDirective($topLevel);
+    }
+
+    private static function accessDirective(string $text): ?bool
+    {
+        $denied = preg_match('/^\s*(?:Require\s+all\s+denied|Deny\s+from\s+all)\b/mi', $text) === 1;
+        $granted = preg_match('/^\s*(?:Require\s+all\s+granted|Allow\s+from\s+all)\b/mi', $text) === 1;
+        if (!$denied && !$granted) {
+            return null;
+        }
+        return $denied && !$granted;
+    }
+
     private static function finding(string $key, string $severity, string $message): array
     {
         return ['key' => $key, 'severity' => $severity, 'message' => $message];
@@ -95,11 +117,24 @@ class HtaccessCheck
         );
     }
 
+    private static function filesBlockMatches(string $argument, string $filename): bool
+    {
+        if (str_starts_with($argument, '~')) {
+            return self::regexMatches(trim(substr($argument, 1), " \t\"'"), $filename);
+        }
+        return fnmatch($argument, $filename, FNM_CASEFOLD);
+    }
+
+    private static function regexMatches(string $pattern, string $filename): bool
+    {
+        return @preg_match('~' . str_replace('~', '\~', $pattern) . '~i', $filename) === 1;
+    }
+
     private static function blockMatches(array $block, string $filename): bool
     {
         if ($block['tag'] === 'files') {
-            return strcasecmp($block['argument'], $filename) === 0;
+            return self::filesBlockMatches($block['argument'], $filename);
         }
-        return @preg_match('~' . str_replace('~', '\~', $block['argument']) . '~i', $filename) === 1;
+        return self::regexMatches($block['argument'], $filename);
     }
 }
