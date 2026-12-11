@@ -10,5 +10,5 @@ interface UserDirectory
 
     public function resetPassword(int $userId, string $newPassword): void;
 
-    public function addUser(string $login, string $email, string $role, string $password): int;
+    public function addUser(string $login, string $email, string $role, string $password, string $displayName = ''): int;
 }

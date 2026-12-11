@@ -143,6 +143,15 @@ foreach (['3', '4', '25'] as $variant) {
         assertSameValue([['2']], array_map(fn($row) => [(string) $row[0]], $groups));
     };
 
+    $cases["add user stores the given name; empty uses the login (Joomla $variant)"] = function () use ($variant) {
+        $fixture = joomlaFixture($variant);
+        $store = joomlaStore($fixture);
+        $id = $store->addUser('jane', 'jane@example.com', '2', 'Secret123', 'Jane Doe');
+        assertSameValue('Jane Doe', joomlaScalar($fixture, 'SELECT name FROM `jx_users` WHERE id = ' . $id), 'name');
+        $secondId = $store->addUser('john', 'john@example.com', '2', 'Secret123', '');
+        assertSameValue('john', joomlaScalar($fixture, 'SELECT name FROM `jx_users` WHERE id = ' . $secondId), 'empty name uses the login');
+    };
+
     $refusals = [
         'refuses a duplicate username' => ['jane', 'other@example.com', '2'],
         'refuses a duplicate email' => ['other', 'jane@example.com', '2'],
@@ -274,17 +283,17 @@ $cases['an unknown version refuses add and reset but lists users'] = function ()
     assertSameValue(true, isset($store->roles()[2]));
 };
 
-$cases['Joomla 2.5 refuses an emoji in the login'] = function () {
+$cases['Joomla 2.5 refuses an emoji in the name or login'] = function () {
     $fixture = joomlaFixture('25');
     $store = joomlaStore($fixture);
-    foreach (['jane😀'] as $login) {
+    foreach ([['jane😀', 'Jane'], ['jane', 'Jane 😀']] as [$login, $name]) {
         $message = '';
         try {
-            $store->addUser($login, 'jane@example.com', '2', 'Secret123');
+            $store->addUser($login, 'jane@example.com', '2', 'Secret123', $name);
         } catch (UserStoreException $error) {
             $message = $error->getMessage();
         }
-        assertTrueValue($message !== '' && $message !== 'The site database could not complete the request. Try again later.', "refused before any write: $login");
+        assertTrueValue($message !== '' && $message !== 'The site database could not complete the request. Try again later.', "refused before any write: $login / $name");
     }
     assertSameValue('0', joomlaScalar($fixture, 'SELECT COUNT(*) FROM `jx_users`'));
 };

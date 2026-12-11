@@ -115,6 +115,19 @@ return [
         ], $meta);
     },
 
+    'addUser stores the given display name; empty uses the login' => function () {
+        $fixture = userStoreFixture();
+        $store = UserStore::connect($fixture['config']);
+        $id = $store->addUser('jane', 'jane@example.com', 'editor', 'Secret123', 'Jane Doe');
+        $row = userStoreRows($fixture, 'SELECT display_name FROM `' . $fixture['users'] . '` WHERE ID = ' . $id)[0];
+        assertSameValue('Jane Doe', $row['display_name'], 'display_name');
+        $nameMeta = userStoreRows($fixture, 'SELECT meta_key FROM `' . $fixture['meta'] . "` WHERE user_id = " . $id . " AND meta_key IN ('first_name', 'last_name')");
+        assertSameValue([], $nameMeta, 'no first_name or last_name usermeta');
+        $secondId = $store->addUser('john', 'john@example.com', 'editor', 'Secret123', '');
+        $second = userStoreRows($fixture, 'SELECT display_name FROM `' . $fixture['users'] . '` WHERE ID = ' . $secondId)[0];
+        assertSameValue('john', $second['display_name'], 'empty name uses the login');
+    },
+
     'addUser sets the user level from the role' => function () {
         $fixture = userStoreFixture();
         $store = UserStore::connect($fixture['config']);

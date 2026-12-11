@@ -756,6 +756,17 @@ return [
         });
     },
 
+    'add-user form sends the name' => function () {
+        pagesLoggedIn(function ($client, $token, $app, $environment) {
+            $page = $client->get('/?site=main');
+            assertContainsText('name="name"', $page['body'], 'name input');
+            $response = $client->post('/', ['action' => 'add-user', 'site' => 'main', 'login' => 'carolng', 'name' => 'Carol Ng', 'email' => 'carolng@example.com', 'role' => 'subscriber', 'csrf_token' => $token]);
+            assertSameValue(200, $response['status'], 'status');
+            $row = $environment['fixture']['db']->query('SELECT display_name FROM `' . $environment['fixture']['users'] . "` WHERE user_login = 'carolng'")->fetch_row();
+            assertSameValue('Carol Ng', $row[0], 'stored display_name');
+        });
+    },
+
     'a rejected value shows the message and keeps the entered values escaped' => function () {
         pagesLoggedIn(function ($client, $token, $app, $environment) {
             $before = userStoreSnapshot($environment['fixture']);

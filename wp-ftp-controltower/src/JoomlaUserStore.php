@@ -134,13 +134,14 @@ class JoomlaUserStore implements UserDirectory
         });
     }
 
-    public function addUser(string $login, string $email, string $role, string $password): int
+    public function addUser(string $login, string $email, string $role, string $password, string $displayName = ''): int
     {
         $this->requireVersion();
-        return $this->guard(function () use ($login, $email, $role, $password) {
+        return $this->guard(function () use ($login, $email, $role, $password, $displayName) {
             UserInput::validate($login, $email);
+            $displayName = UserInput::displayName($displayName, $login);
             if (version_compare($this->version, '3.5', '<')) {
-                UserInput::requireBasicCharacters($login);
+                UserInput::requireBasicCharacters($login, $displayName);
             }
             if (!ctype_digit($role) || !array_key_exists((int) $role, $this->roles())) {
                 throw new UserStoreException('The group does not exist on this site.');
@@ -159,7 +160,7 @@ class JoomlaUserStore implements UserDirectory
             $this->db->begin_transaction();
             try {
                 $insert = $this->db->prepare('INSERT INTO `' . $prefix . 'users` (name, username, email, password, block, sendEmail, registerDate, activation, params) VALUES (?, ?, ?, ?, 0, 0, ?, \'\', \'\')');
-                $insert->bind_param('sssss', $login, $login, $email, $hash, $registered);
+                $insert->bind_param('sssss', $displayName, $login, $email, $hash, $registered);
                 $insert->execute();
                 $id = (int) $this->db->insert_id;
                 $stale = $this->db->prepare('DELETE FROM `' . $prefix . 'user_usergroup_map` WHERE user_id = ?');

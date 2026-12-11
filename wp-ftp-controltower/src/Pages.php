@@ -298,6 +298,7 @@ class Pages
             . ($error === null ? '' : '<p class="error" role="alert">' . self::e($error) . '</p>')
             . '<div class="fields">'
             . '<div class="field"><label for="login">Login</label><input id="login" name="login" value="' . self::e($values['login']) . '" required></div>'
+            . '<div class="field"><label for="name">Name (optional)</label><input id="name" name="name" value="' . self::e($values['name'] ?? '') . '"></div>'
             . '<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="' . self::e($values['email']) . '" required></div>'
             . '<div class="field"><label for="role">' . $roleLabel . '</label><div class="select"><select id="role" name="role" required>' . $options . '</select>' . self::icon('chevron-right') . '</div></div>'
             . '</div><div class="actions"><button class="primary" type="submit">Add user</button></div></form></section>';

@@ -39,7 +39,7 @@ $cases['roles lists the assignable groups (Joomla 1.5)'] = function () {
 
 $cases['add user writes the user, aro and map rows (Joomla 1.5)'] = function () {
     $fixture = joomlaFixture('15');
-    $id = Joomla15UserStore::connect($fixture['config'])->addUser('jane', 'jane@example.com', '20', 'Secret123');
+    $id = Joomla15UserStore::connect($fixture['config'])->addUser('jane', 'jane@example.com', '20', 'Secret123', 'Jane Doe');
     $row = $fixture['db']->query('SELECT username, email, name, gid, usertype, block, activation, sendEmail, registerDate, lastvisitDate FROM `jx_users` WHERE id = ' . $id)->fetch_assoc();
     assertSameValue('jane', $row['username']);
     assertSameValue('jane@example.com', $row['email']);
@@ -51,7 +51,7 @@ $cases['add user writes the user, aro and map rows (Joomla 1.5)'] = function () 
     assertTrueValue(abs(time() - strtotime($row['registerDate'] . ' UTC')) < 60, 'registerDate is now');
     assertSameValue('0000-00-00 00:00:00', $row['lastvisitDate']);
     $aro = $fixture['db']->query("SELECT id, name FROM `jx_core_acl_aro` WHERE section_value = 'users' AND value = '" . $id . "'")->fetch_assoc();
-    assertSameValue('jane', $aro['name']);
+    assertSameValue('Jane Doe', $aro['name']);
     $map = $fixture['db']->query('SELECT group_id, section_value FROM `jx_core_acl_groups_aro_map` WHERE aro_id = ' . $aro['id'])->fetch_all(MYSQLI_NUM);
     assertSameValue([['20', '']], array_map(fn($mapRow) => [(string) $mapRow[0], $mapRow[1]], $map));
 };
@@ -71,6 +71,17 @@ $cases['reset stores a salted md5 password (Joomla 1.5)'] = function () {
     $stored = joomla15Scalar($fixture, 'SELECT password FROM `jx_users` WHERE id = 62');
     assertSameValue(1, preg_match('/^([0-9a-f]{32}):([0-9A-Za-z]{32})$/', $stored, $parts), 'password format');
     assertSameValue(md5('N3wPassword' . $parts[2]), $parts[1]);
+};
+
+$cases['add user stores the given name; empty uses the login (Joomla 1.5)'] = function () {
+    $fixture = joomlaFixture('15');
+    $store = Joomla15UserStore::connect($fixture['config']);
+    $id = $store->addUser('jane', 'jane@example.com', '18', 'Secret123', 'Jane Doe');
+    assertSameValue('Jane Doe', joomla15Scalar($fixture, 'SELECT name FROM `jx_users` WHERE id = ' . $id), 'user name');
+    assertSameValue('Jane Doe', joomla15Scalar($fixture, "SELECT name FROM `jx_core_acl_aro` WHERE value = '" . $id . "'"), 'aro name');
+    $secondId = $store->addUser('john', 'john@example.com', '18', 'Secret123', '');
+    assertSameValue('john', joomla15Scalar($fixture, 'SELECT name FROM `jx_users` WHERE id = ' . $secondId), 'user name from login');
+    assertSameValue('john', joomla15Scalar($fixture, "SELECT name FROM `jx_core_acl_aro` WHERE value = '" . $secondId . "'"), 'aro name from login');
 };
 
 $refusals = [
@@ -94,6 +105,13 @@ foreach ($refusals as $name => [$login, $email, $group]) {
         assertSameValue('1', joomla15Scalar($fixture, 'SELECT COUNT(*) FROM `jx_core_acl_groups_aro_map`'), 'map rows');
     };
 }
+
+$cases['add user refuses an emoji in the name (Joomla 1.5)'] = function () {
+    $fixture = joomlaFixture('15');
+    $store = Joomla15UserStore::connect($fixture['config']);
+    assertTrueValue(joomla15Refused(fn() => $store->addUser('jane', 'jane@example.com', '18', 'Secret123', 'Jane 😀')), 'the user is refused');
+    assertSameValue('0', joomla15Scalar($fixture, 'SELECT COUNT(*) FROM `jx_users`'), 'users');
+};
 
 $cases['a failed map insert leaves no user and no aro row (Joomla 1.5)'] = function () {
     $fixture = joomlaFixture('15');

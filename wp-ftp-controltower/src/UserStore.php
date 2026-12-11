@@ -124,10 +124,11 @@ class UserStore implements UserDirectory
         });
     }
 
-    public function addUser(string $login, string $email, string $role, string $password): int
+    public function addUser(string $login, string $email, string $role, string $password, string $displayName = ''): int
     {
-        return $this->guard(function () use ($login, $email, $role, $password) {
+        return $this->guard(function () use ($login, $email, $role, $password, $displayName) {
             $this->validateNewUser($login, $email, $role);
+            $displayName = UserInput::displayName($displayName, $login);
             $users = $this->config->usersTable();
             $meta = $this->config->userMetaTable();
             $prefix = $this->config->tablePrefix();
@@ -140,7 +141,7 @@ class UserStore implements UserDirectory
             $this->db->begin_transaction();
             try {
                 $insert = $this->db->prepare('INSERT INTO `' . $users . '` (user_login, user_pass, user_nicename, user_email, user_registered, display_name) VALUES (?, ?, ?, ?, ?, ?)');
-                $insert->bind_param('ssssss', $login, $hash, $nicename, $email, $registered, $login);
+                $insert->bind_param('ssssss', $login, $hash, $nicename, $email, $registered, $displayName);
                 $insert->execute();
                 $id = (int) $this->db->insert_id;
                 $insertMeta = $this->db->prepare('INSERT INTO `' . $meta . '` (user_id, meta_key, meta_value) VALUES (?, ?, ?)');

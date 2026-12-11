@@ -467,7 +467,7 @@ class RequestHandler
         }
         $joomla = $site->type() === 'joomla';
         $defaultRole = $joomla ? self::joomlaDefaultRole($roles) : self::DEFAULT_ROLE;
-        $values += ['login' => '', 'email' => '', 'role' => $defaultRole];
+        $values += ['login' => '', 'name' => '', 'email' => '', 'role' => $defaultRole];
         return $this->html(200, Pages::users($site->name(), $users, $roles, $token, $error, $values, $joomla));
     }
 
@@ -503,10 +503,10 @@ class RequestHandler
 
     private function addUser(Site $site, array $admin): array
     {
-        $values = ['login' => $this->field('login'), 'email' => $this->field('email'), 'role' => $this->field('role')];
+        $values = ['login' => $this->field('login'), 'name' => $this->field('name'), 'email' => $this->field('email'), 'role' => $this->field('role')];
         $password = PasswordGenerator::generate();
         try {
-            $this->openStore($site)->addUser($values['login'], $values['email'], $values['role'], $password);
+            $this->openStore($site)->addUser($values['login'], $values['email'], $values['role'], $password, $values['name']);
         } catch (UserStoreException $error) {
             return $this->siteView($site, $error->getMessage(), $values);
         }

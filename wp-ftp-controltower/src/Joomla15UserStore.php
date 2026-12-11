@@ -100,11 +100,12 @@ final class Joomla15UserStore implements UserDirectory
         });
     }
 
-    public function addUser(string $login, string $email, string $role, string $password): int
+    public function addUser(string $login, string $email, string $role, string $password, string $displayName = ''): int
     {
-        return $this->guard(function () use ($login, $email, $role, $password) {
+        return $this->guard(function () use ($login, $email, $role, $password, $displayName) {
             UserInput::validate($login, $email);
-            UserInput::requireBasicCharacters($login);
+            $displayName = UserInput::displayName($displayName, $login);
+            UserInput::requireBasicCharacters($login, $displayName);
             $roles = $this->roles();
             if (!ctype_digit($role) || !array_key_exists((int) $role, $roles)) {
                 throw new UserStoreException('The group does not exist on this site.');
@@ -124,13 +125,13 @@ final class Joomla15UserStore implements UserDirectory
             $aroId = null;
             try {
                 $insert = $this->db->prepare('INSERT INTO `' . $prefix . 'users` (name, username, email, password, usertype, block, sendEmail, gid, registerDate, lastvisitDate, activation, params) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, \'0000-00-00 00:00:00\', \'\', \'\')');
-                $insert->bind_param('sssssis', $login, $login, $email, $hash, $groupName, $groupId, $registered);
+                $insert->bind_param('sssssis', $displayName, $login, $email, $hash, $groupName, $groupId, $registered);
                 $insert->execute();
                 $userId = (int) $this->db->insert_id;
                 $value = (string) $userId;
                 $this->deleteAroRows($prefix, $value);
                 $aro = $this->db->prepare('INSERT INTO `' . $prefix . 'core_acl_aro` (section_value, value, order_value, name, hidden) VALUES (\'users\', ?, 0, ?, 0)');
-                $aro->bind_param('ss', $value, $login);
+                $aro->bind_param('ss', $value, $displayName);
                 $aro->execute();
                 $aroId = (int) $this->db->insert_id;
                 $map = $this->db->prepare('INSERT INTO `' . $prefix . 'core_acl_groups_aro_map` (group_id, section_value, aro_id) VALUES (?, \'\', ?)');
