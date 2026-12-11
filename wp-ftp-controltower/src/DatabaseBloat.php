@@ -35,16 +35,16 @@ class DatabaseBloat
     public function unusedDatabases(array $sites): CheckResult
     {
         $key = 'unused_databases';
-        $usable = array_values(array_filter($sites, fn(Site $site) => $site->config() !== null && $site->config()->problem() === null));
+        $usable = array_values(array_filter($sites, fn(Site $site) => $site->databaseSettings() !== null && $site->databaseSettings()->problem() === null));
         if ($usable === []) {
-            return new CheckResult($key, 'unknown', null, 'No site has database settings that can be read, so the databases cannot be listed. Fix the database settings in wp-config.php.');
+            return new CheckResult($key, 'unknown', null, 'No site has database settings that can be read, so the databases cannot be listed. Fix the database settings in the site settings file.');
         }
         $used = [];
         foreach ($sites as $site) {
-            $used[] = strtolower((string) $site->config()?->databaseName());
+            $used[] = strtolower((string) $site->databaseSettings()?->databaseName());
         }
         try {
-            $db = SiteConnection::open($usable[0]->config());
+            $db = SiteConnection::open($usable[0]->databaseSettings());
             $visible = [];
             foreach ($db->query("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME <> 'information_schema'") as $row) {
                 $visible[] = $row['SCHEMA_NAME'];

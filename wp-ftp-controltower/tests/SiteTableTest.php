@@ -217,4 +217,5 @@ return [
 
         assertSameValue(['open'], siteTableNames($rows));
     },
+
 ];

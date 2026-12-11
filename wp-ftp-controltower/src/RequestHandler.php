@@ -63,20 +63,20 @@ class RequestHandler
         if ($site === null) {
             return $this->notFound();
         }
-        $tab = $_GET['tab'] ?? 'users';
-        if (!in_array($tab, ['users', 'health', 'logs', 'details'], true)) {
+        $tab = $_GET['tab'] ?? ($site->hasUsers() ? 'users' : 'health');
+        if (!in_array($tab, ['users', 'health', 'logs', 'details'], true) || ($tab === 'users' && !$site->hasUsers())) {
             return $this->notFound();
         }
         if ($tab === 'details') {
             $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
-            return $this->html(200, Pages::siteDetails($site->name(), $record, $this->session->csrfToken()));
+            return $this->html(200, Pages::siteDetails($site->name(), $record, $this->session->csrfToken(), $site->hasUsers()));
         }
         if ($tab === 'logs') {
             return $this->logsView($site, $admin);
         }
         if ($tab === 'health') {
             $record = (new ResultStore($this->toolFolder . '/data'))->site($site->name());
-            return $this->html(200, Pages::siteHealth($site->name(), $record, ($_GET['notice'] ?? null) === 'save-failed', time(), $this->session->csrfToken(), new AcceptedRisks($this->toolFolder . '/data')));
+            return $this->html(200, Pages::siteHealth($site->name(), $record, ($_GET['notice'] ?? null) === 'save-failed', time(), $this->session->csrfToken(), new AcceptedRisks($this->toolFolder . '/data'), $site->hasUsers()));
         }
         if (!isset($_GET['reset'])) {
             return $this->siteView($site);
@@ -119,6 +119,9 @@ class RequestHandler
         }
         $site = $this->findSite($_POST['site'] ?? null);
         if ($site === null) {
+            return $this->notFound();
+        }
+        if (($action === 'reset-password' || $action === 'add-user') && !$site->hasUsers()) {
             return $this->notFound();
         }
         if ($action === 'reset-password') {
@@ -314,7 +317,7 @@ class RequestHandler
     private function checkAction(string $action): array
     {
         $root = dirname($this->toolFolder);
-        $sites = SiteFinder::find($root);
+        $sites = SiteFinder::find($root, $this->toolFolder);
         $name = $this->field('site');
         $site = null;
         foreach ($sites as $candidate) {
@@ -361,7 +364,7 @@ class RequestHandler
 
     private function homeView(string $token): array
     {
-        $sites = SiteFinder::find(dirname($this->toolFolder));
+        $sites = SiteFinder::find(dirname($this->toolFolder), $this->toolFolder);
         $store = new ResultStore($this->toolFolder . '/data');
         $search = is_string($_GET['q'] ?? null) ? $_GET['q'] : '';
         $filter = in_array($_GET['filter'] ?? null, ['attention', 'unchecked'], true) ? $_GET['filter'] : 'all';
@@ -415,7 +418,7 @@ class RequestHandler
         $query = is_string($_GET['q'] ?? null) ? trim(substr($_GET['q'], 0, SiteLogs::MAX_QUERY_LENGTH)) : '';
         session_write_close();
         $found = $logs->read($known, $query);
-        return $this->html(200, Pages::siteLogs($site->name(), $found['logs'], $found['notes'], $query, $this->session->csrfToken()));
+        return $this->html(200, Pages::siteLogs($site->name(), $found['logs'], $found['notes'], $query, $this->session->csrfToken(), $site->hasUsers()));
     }
 
     private function downloadLog(Site $site, array $admin, SiteLogs $logs, $relative, array $known): array
@@ -453,17 +456,29 @@ class RequestHandler
     {
         $token = $this->session->csrfToken();
         if ($site->config() !== null && $site->config()->isMultisite()) {
-            return $this->html(200, Pages::siteTab($site->name(), 'users', '<p>User management is not available for multisite installs. Use the Health and Details tabs for this site.</p>', $token));
+            return $this->html(200, Pages::siteTab($site->name(), 'users', '<p>User management is not available for multisite installs. Use the Health and Details tabs for this site.</p>', $token, [], $site->hasUsers()));
         }
         try {
             $store = $this->openStore($site);
             $users = $store->users();
             $roles = $store->roles();
         } catch (UserStoreException $problem) {
-            return $this->html(200, Pages::siteTab($site->name(), 'users', '<p class="error" role="alert">' . htmlspecialchars($problem->getMessage(), ENT_QUOTES) . '</p>', $token));
+            return $this->html(200, Pages::siteTab($site->name(), 'users', '<p class="error" role="alert">' . htmlspecialchars($problem->getMessage(), ENT_QUOTES) . '</p>', $token, [], $site->hasUsers()));
         }
-        $values += ['login' => '', 'email' => '', 'role' => self::DEFAULT_ROLE];
-        return $this->html(200, Pages::users($site->name(), $users, $roles, $token, $error, $values));
+        $joomla = $site->type() === 'joomla';
+        $defaultRole = $joomla ? self::joomlaDefaultRole($roles) : self::DEFAULT_ROLE;
+        $values += ['login' => '', 'email' => '', 'role' => $defaultRole];
+        return $this->html(200, Pages::users($site->name(), $users, $roles, $token, $error, $values, $joomla));
+    }
+
+    public static function joomlaDefaultRole(array $roles): string
+    {
+        foreach (['2', '18'] as $registered) {
+            if (array_key_exists($registered, $roles)) {
+                return $registered;
+            }
+        }
+        return '';
     }
 
     private function resetPassword(Site $site, array $admin): array
@@ -483,7 +498,7 @@ class RequestHandler
             return $this->html(200, Pages::notice($site->name(), $error->getMessage(), $this->session->csrfToken()));
         }
         $this->logChange($admin['name'], 'Reset password', $site->name(), $login);
-        return $this->html(200, Pages::passwordSaved($site->name(), $password, false, $this->session->csrfToken()));
+        return $this->html(200, Pages::passwordSaved($site->name(), $password, false, $this->session->csrfToken(), $site->type() === 'joomla' && !$site->joomlaConfig()->sessionsInDatabase()));
     }
 
     private function addUser(Site $site, array $admin): array
@@ -499,17 +514,14 @@ class RequestHandler
         return $this->html(200, Pages::passwordSaved($site->name(), $password, true, $this->session->csrfToken()));
     }
 
-    private function openStore(Site $site): UserStore
+    private function openStore(Site $site): UserDirectory
     {
-        if ($site->problem() !== null) {
-            throw new UserStoreException($site->problem());
-        }
-        return UserStore::connect($site->config());
+        return UserDirectories::forSite($site);
     }
 
     private function findSite($name): ?Site
     {
-        foreach (SiteFinder::find(dirname($this->toolFolder)) as $site) {
+        foreach (SiteFinder::find(dirname($this->toolFolder), $this->toolFolder) as $site) {
             if ($site->name() === $name) {
                 return $site;
             }

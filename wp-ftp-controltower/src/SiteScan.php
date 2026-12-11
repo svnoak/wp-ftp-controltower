@@ -44,12 +44,8 @@ class SiteScan
 
     private function userCount(Site $site): ?int
     {
-        $config = $site->config();
-        if ($site->problem() !== null || $config === null || $config->isMultisite()) {
-            return null;
-        }
         try {
-            return UserStore::connect($config)->count();
+            return UserDirectories::forSite($site)?->count();
         } catch (Throwable $error) {
             return null;
         }

@@ -1,7 +1,12 @@
 <?php
 
-class UserStore
+require_once __DIR__ . '/DatabaseGuard.php';
+require_once __DIR__ . '/UserDirectory.php';
+
+class UserStore implements UserDirectory
 {
+    use DatabaseGuard;
+
     private const NICENAME_LIMIT = 50;
     private const USER_LEVELS = ['administrator' => 10, 'editor' => 7, 'author' => 2, 'contributor' => 1];
 
@@ -157,12 +162,7 @@ class UserStore
 
     private function validateNewUser(string $login, string $email, string $role): void
     {
-        if (preg_match('/^[A-Za-z0-9_.@-]([A-Za-z0-9 _.@-]{0,58}[A-Za-z0-9_.@-])?\z/', $login) !== 1) {
-            throw new UserStoreException('The login must have 1 to 60 letters, digits, spaces, or the characters _ . @ -. It cannot start or end with a space.');
-        }
-        if (strlen($email) > 100 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            throw new UserStoreException('The email address is not valid.');
-        }
+        UserInput::validate($login, $email);
         if (!array_key_exists($role, $this->roles())) {
             throw new UserStoreException('The role does not exist on this site.');
         }
@@ -212,14 +212,5 @@ class UserStore
             }
         }
         return '';
-    }
-
-    private function guard(callable $work)
-    {
-        try {
-            return $work();
-        } catch (mysqli_sql_exception $error) {
-            throw new UserStoreException('The site database could not complete the request. Try again later.');
-        }
     }
 }

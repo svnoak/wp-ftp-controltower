@@ -56,6 +56,11 @@ return [
             assertTrueValue(ResultSummary::categoryOf($key) !== null, $key . ' has no category');
         }
     },
+    'joomla version has a title and is a security check' => function () {
+        $titles = (new ReflectionClassConstant(Pages::class, 'CHECK_TITLES'))->getValue();
+        assertSameValue('Joomla version', $titles['joomla_version'] ?? null, 'title');
+        assertSameValue('Security', ResultSummary::categoryOf('joomla_version'), 'category');
+    },
     'htaccess prefix is security' => function () {
         assertSameValue('Security', ResultSummary::categoryOf('htaccess_site_root_1'));
         assertSameValue('Security', ResultSummary::categoryOf('htaccess_uploads_2'));

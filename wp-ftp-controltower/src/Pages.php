@@ -21,6 +21,7 @@ class Pages
         'error_logs' => 'Error log files',
         'expired_transients' => 'Expired temporary entries',
         'htaccess' => 'Rules in .htaccess',
+        'joomla_version' => 'Joomla version',
         'leftover_files' => 'Leftover files',
         'leftover_installs' => 'Old WordPress installs',
         'maintenance' => 'Maintenance mode',
@@ -271,13 +272,14 @@ class Pages
         return gmdate('Y-m-d H:i', $time) . ' UTC';
     }
 
-    public static function users(string $siteName, array $users, array $roles, string $token, ?string $error, array $values): string
+    public static function users(string $siteName, array $users, array $roles, string $token, ?string $error, array $values, bool $joomla = false): string
     {
+        $roleLabel = $joomla ? 'Group' : 'Role';
         $rows = '';
         foreach ($users as $user) {
             $rows .= '<tr><td data-label="Name"><span class="person">' . self::avatar((string) $user['displayName'], 'avatar round') . '<strong>' . self::e((string) $user['displayName']) . '</strong></span></td>'
                 . '<td data-label="Login">' . self::e($user['login']) . '</td>'
-                . '<td data-label="Email">' . self::e($user['email']) . '</td><td data-label="Role"><span class="badge">' . self::e($user['role'])
+                . '<td data-label="Email">' . self::e($user['email']) . '</td><td data-label="' . $roleLabel . '"><span class="badge">' . self::e($user['role'])
                 . '</span></td><td class="action"><a class="secondary small" href="?site=' . self::e(rawurlencode($siteName)) . '&amp;reset=' . $user['id'] . '">Reset password<span class="visually-hidden"> for '
                 . self::e($user['login']) . '</span></a></td></tr>';
         }
@@ -288,7 +290,7 @@ class Pages
         $list = $rows === ''
             ? self::emptyState('users', 'This site has no users. Use the form below to add one.')
             : '<div class="toolbar"><span class="count" data-filter-count>' . count($users) . (count($users) === 1 ? ' user' : ' users') . '</span><div data-filter-slot></div></div>'
-                . '<div class="card table-card"><table class="users"><thead><tr><th>Name</th><th>Login</th><th>Email</th><th>Role</th><th><span class="visually-hidden">Actions</span></th></tr></thead>'
+                . '<div class="card table-card"><table class="users"><thead><tr><th>Name</th><th>Login</th><th>Email</th><th>' . $roleLabel . '</th><th><span class="visually-hidden">Actions</span></th></tr></thead>'
                 . '<tbody data-filter data-filter-label="Search users" data-filter-empty="No user matches your search.">' . $rows . '</tbody></table></div>';
         $body = self::siteTabs($siteName, 'users', $token) . $list
             . '<section class="card" id="add-user"><h2>Add a user</h2><p class="muted">The tool shows the password once. It sends no email.</p>'
@@ -297,22 +299,22 @@ class Pages
             . '<div class="fields">'
             . '<div class="field"><label for="login">Login</label><input id="login" name="login" value="' . self::e($values['login']) . '" required></div>'
             . '<div class="field"><label for="email">Email</label><input id="email" name="email" type="email" value="' . self::e($values['email']) . '" required></div>'
-            . '<div class="field"><label for="role">Role</label><div class="select"><select id="role" name="role" required>' . $options . '</select>' . self::icon('chevron-right') . '</div></div>'
+            . '<div class="field"><label for="role">' . $roleLabel . '</label><div class="select"><select id="role" name="role" required>' . $options . '</select>' . self::icon('chevron-right') . '</div></div>'
             . '</div><div class="actions"><button class="primary" type="submit">Add user</button></div></form></section>';
         $head = '<a class="primary" href="#add-user">' . self::icon('plus') . 'Add user</a>';
         return self::document($siteName, $body, $token, 'Sites', $rows === '' ? [] : ['filter.js'], ['./', 'All sites'], self::avatar($siteName, 'avatar large') . $head);
     }
 
-    public static function siteTab(string $siteName, string $tab, string $content, string $token, array $scripts = []): string
+    public static function siteTab(string $siteName, string $tab, string $content, string $token, array $scripts = [], bool $hasUsers = true): string
     {
-        return self::document($siteName, self::siteTabs($siteName, $tab, $token) . $content, $token, 'Sites', $scripts, ['./', 'All sites'], self::avatar($siteName, 'avatar large'));
+        return self::document($siteName, self::siteTabs($siteName, $tab, $token, $hasUsers) . $content, $token, 'Sites', $scripts, ['./', 'All sites'], self::avatar($siteName, 'avatar large'));
     }
 
-    public static function siteHealth(string $siteName, ?array $record, bool $saveFailed, int $now, string $token, ?AcceptedRisks $risks = null): string
+    public static function siteHealth(string $siteName, ?array $record, bool $saveFailed, int $now, string $token, ?AcceptedRisks $risks = null, bool $hasUsers = true): string
     {
         $notices = $saveFailed ? self::callout('The results could not be saved. Select Check now to try again. If this keeps happening, make the data folder of this tool writable.') : '';
         if ($record === null) {
-            return self::siteTab($siteName, 'health', $notices . self::neverChecked(), $token);
+            return self::siteTab($siteName, 'health', $notices . self::neverChecked(), $token, [], $hasUsers);
         }
         $summary = SiteTable::summary($record, $risks, $siteName);
         $accepted = $risks?->forSite($siteName) ?? [];
@@ -341,7 +343,7 @@ class Pages
             . '</summary><ul class="check-list">' . $passed . '</ul></details>';
         $fold .= self::acceptedRisks($summary->accepted(), $accepted, $siteName, $token);
         $head = '<div class="health-head"><p><strong>' . self::e($summary->line()) . '</strong></p><button type="button" data-print>Print report</button></div>';
-        return self::siteTab($siteName, 'health', $notices . $head . $groups . $fold, $token, ['print.js']);
+        return self::siteTab($siteName, 'health', $notices . $head . $groups . $fold, $token, ['print.js'], $hasUsers);
     }
 
     private static function neverChecked(): string
@@ -349,10 +351,10 @@ class Pages
         return self::callout('This site has not been checked yet. Select Check now to run the first check.');
     }
 
-    public static function siteDetails(string $siteName, ?array $record, string $token): string
+    public static function siteDetails(string $siteName, ?array $record, string $token, bool $hasUsers = true): string
     {
         if ($record === null) {
-            return self::siteTab($siteName, 'details', self::neverChecked(), $token);
+            return self::siteTab($siteName, 'details', self::neverChecked(), $token, [], $hasUsers);
         }
         $values = [];
         foreach ($record['results'] as $result) {
@@ -377,10 +379,10 @@ class Pages
         if (is_array($address) && isset($address['subsites'])) {
             $html .= self::detailsSubsites($address['subsites']);
         }
-        return self::siteTab($siteName, 'details', $html, $token);
+        return self::siteTab($siteName, 'details', $html, $token, [], $hasUsers);
     }
 
-    public static function siteLogs(string $siteName, array $logs, array $notes, string $query, string $token): string
+    public static function siteLogs(string $siteName, array $logs, array $notes, string $query, string $token, bool $hasUsers = true): string
     {
         $html = '';
         foreach ($notes as $note) {
@@ -388,7 +390,7 @@ class Pages
         }
         if ($logs === []) {
             $html .= self::emptyState('check', 'No log files were found. WordPress writes wp-content/debug.log only when WP_DEBUG and WP_DEBUG_LOG are on in wp-config.php. PHP writes error_log files next to the script that failed.');
-            return self::siteTab($siteName, 'logs', $html, $token);
+            return self::siteTab($siteName, 'logs', $html, $token, [], $hasUsers);
         }
         $html .= self::logSearchForm($siteName, $query);
         $html .= $query === ''
@@ -397,7 +399,7 @@ class Pages
         foreach ($logs as $log) {
             $html .= self::logCard($siteName, $log, $query);
         }
-        return self::siteTab($siteName, 'logs', $html, $token, ['log.js']);
+        return self::siteTab($siteName, 'logs', $html, $token, ['log.js'], $hasUsers);
     }
 
     private static function logSearchForm(string $siteName, string $query): string
@@ -550,10 +552,13 @@ class Pages
         return '<p class="notice" role="alert">' . self::e($message) . '</p>';
     }
 
-    private static function siteTabs(string $siteName, string $current, string $token): string
+    private static function siteTabs(string $siteName, string $current, string $token, bool $hasUsers = true): string
     {
         $links = '';
         foreach (['users' => 'Users', 'health' => 'Health', 'logs' => 'Logs', 'details' => 'Details'] as $tab => $label) {
+            if ($tab === 'users' && !$hasUsers) {
+                continue;
+            }
             $links .= '<a' . ($tab === $current ? ' aria-current="page"' : '') . ' href="?site=' . self::e(rawurlencode($siteName)) . '&amp;tab=' . $tab . '">' . $label . '</a>';
         }
         return '<div class="site-tabs"><nav aria-label="Site tabs">' . $links . '</nav>'
@@ -572,9 +577,10 @@ class Pages
         return self::document('Reset password', $body, $token, 'Sites', [], null, '', 'key');
     }
 
-    public static function passwordSaved(string $siteName, string $password, bool $newUser, string $token): string
+    public static function passwordSaved(string $siteName, string $password, bool $newUser, string $token, bool $sessionsStayActive = false): string
     {
         $body = '<p>' . ($newUser ? 'The user is added and the password is saved.' : 'The password is saved.') . '</p>'
+            . ($sessionsStayActive ? '<p>Open sessions of this user stay active until they expire.</p>' : '')
             . '<p class="password" data-copy><code id="new-password">' . self::e($password) . '</code></p>'
             . '<p class="muted">This page shows the password once. Copy it now and pass it on to the user.'
             . ($newUser ? ' No email is sent.' : '') . '</p>'

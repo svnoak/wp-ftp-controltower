@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/JoomlaVersion.php';
+
 class HealthReport
 {
     private const STATUS_ORDER = ['problem' => 0, 'warning' => 1, 'unknown' => 2, 'ok' => 3];
@@ -32,11 +34,16 @@ class HealthReport
         if ($walk->unreadableFolders() !== []) {
             $results[] = new CheckResult('unreadable_folders', 'unknown', $walk->unreadableFolders(), 'Some folders could not be read, so their files were not checked. Check the folder permissions.');
         }
-        $this->guarded($results, 'htaccess', fn() => $this->htaccessResults($site, $accountRoot));
-        if ($config !== null) {
-            $this->guarded($results, 'config', fn() => (new ConfigCheck())->run($site, SiteFinder::configPath($site->path())));
+        if ($site->type() === 'wordpress') {
+            $this->guarded($results, 'htaccess', fn() => $this->htaccessResults($site, $accountRoot));
+            if ($config !== null) {
+                $this->guarded($results, 'config', fn() => (new ConfigCheck())->run($site, SiteFinder::configPath($site->path())));
+            }
+            $this->databaseResults($results, $site, $allSites, $now);
         }
-        $this->databaseResults($results, $site, $allSites, $now);
+        if ($site->type() === 'joomla') {
+            $this->guarded($results, 'joomla_version', fn() => $this->joomlaVersionResults($site));
+        }
         foreach ($this->extraChecks as $name => $check) {
             $this->guarded($results, $name, fn() => $check($site, $budget, $walk));
         }
@@ -73,6 +80,15 @@ class HealthReport
             return;
         }
         $this->guarded($results, 'settings', fn() => (new SettingsCheck())->run(UserStore::connect($config), $database, $now));
+    }
+
+    private function joomlaVersionResults(Site $site): array
+    {
+        $version = JoomlaVersion::read($site->path());
+        if ($version === null || version_compare($version, '3.2', '>=')) {
+            return [];
+        }
+        return [new CheckResult('joomla_version', 'problem', null, 'This site runs Joomla ' . $version . ', which no longer receives security fixes. Back up the site, then upgrade to a current Joomla version.')];
     }
 
     private function htaccessResults(Site $site, string $accountRoot): array

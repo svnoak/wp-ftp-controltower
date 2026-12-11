@@ -250,4 +250,9 @@ return [
         $single = WpConfig::parse(configSource(baseDefines()));
         assertSameValue(false, $single->isMultisite());
     },
+
+    'WpConfig implements SiteDatabaseSettings' => function () {
+        $config = WpConfig::parse(configSource(baseDefines()));
+        assertTrueValue($config instanceof SiteDatabaseSettings);
+    },
 ];

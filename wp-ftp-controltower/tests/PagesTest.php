@@ -4,6 +4,7 @@
 
 require_once __DIR__ . '/SoftwareAuthenticator.php';
 require_once __DIR__ . '/WordPressDatabase.php';
+require_once __DIR__ . '/JoomlaDatabase.php';
 require_once __DIR__ . '/WebAuthnOptions.php';
 
 const PAGES_SETUP_CODE = 'setup-code-for-pages-tests';
@@ -471,6 +472,39 @@ function pagesAcceptedFor(array $app, string $site = 'main'): array
 function pagesSavedForAccepting(array $app): void
 {
     pagesSaveSite($app, 'main', time() - 60, 1, pagesSavedResults());
+}
+
+function pagesStaticSite(string $name): void
+{
+    $folder = pagesEnvironment()['public'] . '/' . $name;
+    mkdir($folder, 0700, true);
+    file_put_contents($folder . '/index.html', '<html></html>');
+}
+
+function pagesJoomlaSite(string $name, array $fixture, string $sessionHandler = 'database'): void
+{
+    $config = $fixture['config'];
+    $folder = pagesEnvironment()['public'] . '/' . $name;
+    mkdir($folder, 0700, true);
+    file_put_contents($folder . '/configuration.php', "<?php\nclass JConfig {\n"
+        . "    public \$host = '" . $config->databaseHost() . "';\n"
+        . "    public \$user = '" . $config->databaseUser() . "';\n"
+        . "    public \$password = '" . $config->databasePassword() . "';\n"
+        . "    public \$db = '" . $config->databaseName() . "';\n"
+        . "    public \$dbprefix = '" . $config->tablePrefix() . "';\n"
+        . "    public \$dbtype = 'mysqli';\n"
+        . "    public \$session_handler = '" . $sessionHandler . "';\n}\n");
+    mkdir($folder . '/libraries/src', 0700, true);
+    file_put_contents($folder . '/libraries/src/Version.php', "<?php\nnamespace Joomla\\CMS;\n\nfinal class Version\n{\n"
+        . "    const MAJOR_VERSION = 4;\n    const MINOR_VERSION = 4;\n    const PATCH_VERSION = 0;\n}\n");
+}
+
+function pagesNewJoomlaSite(string $name, string $sessionHandler = 'database'): array
+{
+    pagesEnvironment();
+    $fixture = joomlaFixture('4', 'jx_');
+    pagesJoomlaSite($name, $fixture, $sessionHandler);
+    return $fixture;
 }
 
 return [
@@ -2491,4 +2525,133 @@ return [
             assertSameValue([], pagesAcceptedFor($app), 'nothing saved');
         });
     },
+
+    'a site without users has no Users tab' => function () {
+        $pages = [
+            Pages::siteHealth('shop', null, false, 0, 'token', null, false),
+            Pages::siteDetails('shop', null, 'token', false),
+            Pages::siteLogs('shop', [], [], '', 'token', false),
+        ];
+        foreach ($pages as $html) {
+            assertTrueValue(strpos($html, 'tab=users') === false, 'no users tab link');
+            assertContainsText('tab=health', $html, 'other tabs stay');
+        }
+    },
+
+    'a site with users keeps the Users tab' => function () {
+        assertContainsText('tab=users', Pages::siteHealth('shop', null, false, 0, 'token'), 'health');
+        assertContainsText('tab=users', Pages::siteDetails('shop', null, 'token'), 'details');
+        assertContainsText('tab=users', Pages::siteLogs('shop', [], [], '', 'token'), 'logs');
+    },
+
+    'Joomla user pages say Group' => function () {
+        $user = ['id' => 1, 'displayName' => 'Ann', 'login' => 'ann', 'email' => 'ann@example.com', 'role' => 'Manager'];
+        $values = ['login' => '', 'email' => '', 'role' => ''];
+        $html = Pages::users('shop', [$user], ['6' => 'Manager'], 'token', null, $values, true);
+        assertContainsText('<th>Group</th>', $html, 'column header');
+        assertContainsText('<label for="role">Group</label>', $html, 'field label');
+        assertTrueValue(strpos($html, '>Role<') === false && strpos($html, 'data-label="Role"') === false, 'no Role wording');
+    },
+
+    'the password page warns when sessions stay active' => function () {
+        $html = Pages::passwordSaved('shop', 'new-password-value', false, 'token', true);
+        assertContainsText('Open sessions of this user stay active until they expire.', $html, 'session warning');
+    },
+
+    'the password page has no session warning by default' => function () {
+        $html = Pages::passwordSaved('shop', 'new-password-value', false, 'token');
+        assertTrueValue(strpos($html, 'Open sessions of this user stay active') === false, 'no session warning');
+    },
+    'a static site opens on the health tab' => function () {
+        pagesLoggedIn(function ($client) {
+            pagesStaticSite('plainstatic1');
+            $page = $client->get('/?site=plainstatic1');
+            assertSameValue(200, $page['status'], 'status');
+            assertContainsText('tab=health', pagesTabBar($page['body']), 'health tab');
+            assertSameValue(false, strpos($page['body'], 'tab=users') !== false, 'no users link');
+        });
+    },
+
+    'a static site has no users page' => function () {
+        pagesLoggedIn(function ($client) {
+            pagesStaticSite('plainstatic2');
+            assertSameValue(404, $client->get('/?site=plainstatic2&tab=users')['status'], 'status');
+        });
+    },
+
+    'a static site refuses user changes' => function () {
+        pagesLoggedIn(function ($client, $token) {
+            pagesStaticSite('plainstatic3');
+            $reset = $client->post('/', ['action' => 'reset-password', 'site' => 'plainstatic3', 'user' => 1, 'csrf_token' => $token]);
+            assertSameValue(404, $reset['status'], 'reset status');
+            $add = $client->post('/', ['action' => 'add-user', 'site' => 'plainstatic3', 'login' => 'carol', 'email' => 'carol@example.com', 'role' => 'subscriber', 'csrf_token' => $token]);
+            assertSameValue(404, $add['status'], 'add status');
+        });
+    },
+
+    'a Joomla site lists its users with groups' => function () {
+        pagesLoggedIn(function ($client) {
+            $fixture = pagesNewJoomlaSite('joomlalist');
+            joomlaInsertUser($fixture, 'dana', 'dana@example.com', [2]);
+            $page = $client->get('/?site=joomlalist&tab=users');
+            assertSameValue(200, $page['status'], 'status');
+            assertContainsText('dana@example.com', $page['body'], 'user');
+            assertContainsText('Group', $page['body'], 'group wording');
+        });
+    },
+
+    'a Joomla add-user form preselects Registered' => function () {
+        pagesLoggedIn(function ($client) {
+            pagesNewJoomlaSite('joomlaform');
+            $page = $client->get('/?site=joomlaform&tab=users');
+            assertSameValue(1, preg_match('/<option(?=[^>]*value="2")(?=[^>]*\bselected\b)[^>]*>/', $page['body']), 'group 2 is selected');
+        });
+    },
+
+    'the add-user form preselects Registered by id in Joomla 2.5 and later and in 1.5' => function () {
+        require_once __DIR__ . '/../src/RequestHandler.php';
+        assertSameValue('2', RequestHandler::joomlaDefaultRole([2 => 'Registered', 8 => 'Super Users']));
+        assertSameValue('18', RequestHandler::joomlaDefaultRole([18 => 'Registered', 19 => 'Author']));
+        assertSameValue('', RequestHandler::joomlaDefaultRole([19 => 'Author']));
+    },
+
+    'a Joomla add user creates the user' => function () {
+        pagesLoggedIn(function ($client, $token) {
+            $fixture = pagesNewJoomlaSite('joomlaadd');
+            $response = $client->post('/', ['action' => 'add-user', 'site' => 'joomlaadd', 'login' => 'erin', 'email' => 'erin@example.com', 'role' => '2', 'csrf_token' => $token]);
+            assertSameValue(200, $response['status'], 'status');
+            $password = pagesNewPassword($response);
+            assertTrueValue($password !== null && strlen($password) >= 16, 'the page shows a password');
+            $count = $fixture['db']->query("SELECT COUNT(*) FROM `jx_users` WHERE username = 'erin'")->fetch_row()[0];
+            assertSameValue(1, (int) $count, 'the user exists');
+        });
+    },
+
+    'a Joomla password reset with sessions outside the database shows the notice' => function () {
+        pagesLoggedIn(function ($client, $token) {
+            $fixture = pagesNewJoomlaSite('joomlafiles', 'filesystem');
+            $id = joomlaInsertUser($fixture, 'finn', 'finn@example.com', [2]);
+            $response = $client->post('/', ['action' => 'reset-password', 'site' => 'joomlafiles', 'user' => $id, 'csrf_token' => $token]);
+            assertSameValue(200, $response['status'], 'status');
+            assertContainsText('Open sessions of this user stay active until they expire.', $response['body'], 'notice');
+        });
+    },
+
+    'a Joomla site without a version file shows the version message when adding a user' => function () {
+        pagesLoggedIn(function ($client, $token) {
+            pagesNewJoomlaSite('joomlanoversion');
+            unlink(pagesEnvironment()['public'] . '/joomlanoversion/libraries/src/Version.php');
+            $response = $client->post('/', ['action' => 'add-user', 'site' => 'joomlanoversion', 'login' => 'gina', 'email' => 'gina@example.com', 'role' => '2', 'csrf_token' => $token]);
+            assertContainsText('The Joomla version of this site could not be read', $response['body'], 'version message');
+        });
+    },
+
+    'a WordPress site keeps the Users tab' => function () {
+        pagesLoggedIn(function ($client) {
+            $page = $client->get('/?site=main');
+            assertContainsText('tab=users', pagesTabBar($page['body']), 'users tab');
+            assertSameValue(200, $client->get('/?site=main&tab=users')['status'], 'users status');
+        });
+    },
+
 ];

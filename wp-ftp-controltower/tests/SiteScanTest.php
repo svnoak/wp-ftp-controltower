@@ -2,6 +2,7 @@
 
 require_once __DIR__ . '/TemporaryFolder.php';
 require_once __DIR__ . '/WordPressDatabase.php';
+require_once __DIR__ . '/JoomlaDatabase.php';
 
 const SITE_SCAN_NOW = 1800000000;
 
@@ -97,6 +98,24 @@ return [
         $site = siteScanSite($account . '/blog', siteScanConfigSource($fixture));
         siteScanBuild($account . '/data')->scanSite($site, [$site], $account);
         assertSameValue(3, (new ResultStore($account . '/data'))->site('blog')['users'], 'users');
+    },
+
+    'a Joomla site saves its user count' => function () {
+        $fixture = joomlaFixture('4');
+        joomlaInsertUser($fixture, 'one', 'one@example.com', [2]);
+        joomlaInsertUser($fixture, 'two', 'two@example.com', [2]);
+        $account = temporaryTestFolder();
+        $site = new Site($account . '/news', 'news', null, null, 'joomla', $fixture['config']);
+        siteScanBuild($account . '/data')->scanSite($site, [$site], $account);
+        assertSameValue(2, (new ResultStore($account . '/data'))->site('news')['users'], 'users');
+    },
+
+    'a static site saves no user count' => function () {
+        $account = temporaryTestFolder();
+        mkdir($account . '/brochure', 0777, true);
+        $site = new Site($account . '/brochure', 'brochure', null, null, 'static');
+        siteScanBuild($account . '/data')->scanSite($site, [$site], $account);
+        assertSameValue(null, (new ResultStore($account . '/data'))->site('brochure')['users'], 'users');
     },
 
     'a failed users count saves null and keeps the results' => function () {

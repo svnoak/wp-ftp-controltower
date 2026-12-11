@@ -6,7 +6,7 @@ class ResultSummary
         'Security' => [
             'salts', 'config_mode', 'debug_log', 'disallow_file_edit', 'admin_username',
             'administrator_count', 'new_administrators', 'open_registration', 'leftover_files',
-            'uploads_php', 'htaccess', 'risky_files', 'unknown_plugin_folders',
+            'uploads_php', 'htaccess', 'joomla_version', 'risky_files', 'unknown_plugin_folders',
         ],
         'Updates' => ['core_update', 'plugin_updates', 'theme_updates', 'maintenance', 'updates'],
         'Configuration' => [

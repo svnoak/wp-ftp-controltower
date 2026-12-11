@@ -5,7 +5,7 @@ class SiteConnection
     private const CONNECT_TIMEOUT_SECONDS = 3;
     private const READ_TIMEOUT_SECONDS = 8;
 
-    public static function open(WpConfig $config, bool $allowMultisite = false): mysqli
+    public static function open(SiteDatabaseSettings $config, bool $allowMultisite = false): mysqli
     {
         $name = $config->databaseName();
         $user = $config->databaseUser();

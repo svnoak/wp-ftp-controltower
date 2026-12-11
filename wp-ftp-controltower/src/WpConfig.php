@@ -1,6 +1,8 @@
 <?php
 
-class WpConfig
+require_once __DIR__ . '/SiteDatabaseSettings.php';
+
+class WpConfig implements SiteDatabaseSettings
 {
     private const DEFINES = [
         'DB_NAME', 'DB_USER', 'DB_PASSWORD', 'DB_HOST', 'DB_CHARSET',
@@ -12,7 +14,7 @@ class WpConfig
         'AUTH_SALT', 'SECURE_AUTH_SALT', 'LOGGED_IN_SALT', 'NONCE_SALT',
     ];
     public const MULTISITE_PROBLEM = 'This site uses multisite, and multisite is not supported.';
-    private const NAME_PATTERN = '/^[A-Za-z0-9_]+\z/';
+    public const NAME_PATTERN = '/^[A-Za-z0-9_]+\z/';
 
     private array $values = [];
     private string $prefix = 'wp_';
@@ -233,7 +235,7 @@ class WpConfig
         return is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING;
     }
 
-    private static function decode(string $quoted): string
+    public static function decode(string $quoted): string
     {
         $body = substr($quoted, 1, -1);
         if ($quoted[0] === "'") {

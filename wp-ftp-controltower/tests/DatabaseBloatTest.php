@@ -92,6 +92,23 @@ return [
         assertSameValue([$second], $result->value());
     },
 
+    'a Joomla site\'s database is not unused' => function () {
+        $fixture = userStoreFixture();
+        $second = grantSecondDatabase();
+        $fixture['db']->query('CREATE TABLE `' . $second . '`.`wp_options` (option_id int)');
+        $source = "<?php\nclass JConfig {\n"
+            . "    public \$host = '127.0.0.1:" . $fixture['port'] . "';\n"
+            . "    public \$user = '" . $fixture['dbUser'] . "';\n"
+            . "    public \$password = '" . $fixture['dbPassword'] . "';\n"
+            . "    public \$db = '" . $fixture['dbName'] . "';\n"
+            . "    public \$dbprefix = 'jos_';\n"
+            . "    public \$dbtype = 'mysqli';\n}\n";
+        $joomlaSite = new Site('/home/joomla', 'joomla', null, null, 'joomla', JoomlaConfig::parse($source));
+        $result = (new DatabaseBloat())->unusedDatabases([$joomlaSite]);
+        assertSameValue('warning', $result->status());
+        assertSameValue([$second], $result->value());
+    },
+
     'two sites on one database get the note' => function () {
         $fixture = userStoreFixture();
         $other = databaseBloatSite($fixture, 'other');

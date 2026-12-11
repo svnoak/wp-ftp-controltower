@@ -39,6 +39,31 @@ function healthReportUnusableDatabaseSite(string $root): Site
     return healthReportSite($root, $source);
 }
 
+function assertOnlyFileChecks(array $byKey): void
+{
+    assertTrueValue(isset($byKey['site_files']) || isset($byKey['leftover_files']) || isset($byKey['error_logs']), 'file checks present');
+    assertTrueValue(!isset($byKey['database']), 'no database result');
+    assertTrueValue(!isset($byKey['config']), 'no config result');
+    foreach (array_keys($byKey) as $key) {
+        assertTrueValue(strpos($key, 'htaccess_') !== 0, 'no htaccess result: ' . $key);
+    }
+}
+
+function healthReportJoomlaSite(string $root, ?string $versionFile = null, ?string $versionSource = null): Site
+{
+    mkdir($root, 0777, true);
+    file_put_contents($root . '/index.php', "<?php\n");
+    $source = "<?php\nclass JConfig {\n    public \$host = '127.0.0.1:1';\n    public \$user = 'nobody';\n"
+        . "    public \$password = 'wrong';\n    public \$db = 'missing';\n    public \$dbprefix = 'jos_';\n"
+        . "    public \$dbtype = 'mysqli';\n}\n";
+    file_put_contents($root . '/configuration.php', $source);
+    if ($versionFile !== null) {
+        mkdir(dirname($root . '/' . $versionFile), 0777, true);
+        file_put_contents($root . '/' . $versionFile, $versionSource);
+    }
+    return new Site($root, 'site', null, null, 'joomla', JoomlaConfig::parse($source));
+}
+
 return [
     'a throwing check becomes an unknown result and others still run' => function () {
         $root = temporaryTestFolder() . '/site';
@@ -141,4 +166,69 @@ return [
         assertContainsText('old-copy', json_encode($byKey['leftover_installs']->value()), 'lists the folder');
         assertTrueValue(isset($byKey['unused_databases']), 'unused databases result present');
     },
+
+    'a static site gets only the file checks' => function () {
+        $root = temporaryTestFolder() . '/site';
+        mkdir($root, 0777, true);
+        file_put_contents($root . '/index.html', '<p>Hello</p>');
+        file_put_contents($root . '/.htaccess', "Options +Indexes\n");
+        $site = new Site($root, 'site', null, null, 'static');
+        $results = (new HealthReport(function () { return HEALTH_REPORT_NOW; }))->run($site, [$site], dirname($root));
+        assertOnlyFileChecks(healthReportByKey($results));
+    },
+
+    'a Joomla site gets only the file checks' => function () {
+        $root = temporaryTestFolder() . '/site';
+        mkdir($root, 0777, true);
+        file_put_contents($root . '/index.php', "<?php\n");
+        file_put_contents($root . '/.htaccess', "Options +Indexes\n");
+        $source = "<?php\nclass JConfig {\n    public \$host = '127.0.0.1:1';\n    public \$user = 'nobody';\n"
+            . "    public \$password = 'wrong';\n    public \$db = 'missing';\n    public \$dbprefix = 'jos_';\n"
+            . "    public \$dbtype = 'mysqli';\n}\n";
+        file_put_contents($root . '/configuration.php', $source);
+        $site = new Site($root, 'site', null, null, 'joomla', JoomlaConfig::parse($source));
+        $results = (new HealthReport(function () { return HEALTH_REPORT_NOW; }))->run($site, [$site], dirname($root));
+        assertOnlyFileChecks(healthReportByKey($results));
+    },
+
+    'a Joomla 2.5.28 site gets a problem finding with the upgrade advice' => function () {
+        $root = temporaryTestFolder() . '/site';
+        $site = healthReportJoomlaSite($root, 'libraries/cms/version/version.php',
+            "<?php\nclass JVersion\n{\n    public \$RELEASE = '2.5';\n    public \$DEV_LEVEL = '28';\n}\n");
+        $results = (new HealthReport(function () { return HEALTH_REPORT_NOW; }))->run($site, [$site], dirname($root));
+        $byKey = healthReportByKey($results);
+        assertTrueValue(isset($byKey['joomla_version']), 'joomla_version result present');
+        assertSameValue('problem', $byKey['joomla_version']->status(), 'version status');
+        assertSameValue('This site runs Joomla 2.5.28, which no longer receives security fixes. Back up the site, then upgrade to a current Joomla version.', $byKey['joomla_version']->message(), 'version message');
+    },
+
+    'Joomla 3.2.0 and 4.4.0 sites get no joomla_version result' => function () {
+        $current = healthReportJoomlaSite(temporaryTestFolder() . '/site', 'libraries/cms/version/version.php',
+            "<?php\nclass JVersion\n{\n    public \$RELEASE = '3.2';\n    public \$DEV_LEVEL = '0';\n}\n");
+        $latest = healthReportJoomlaSite(temporaryTestFolder() . '/site', 'libraries/src/Version.php',
+            "<?php\nfinal class Version\n{\n    public const MAJOR_VERSION = 4;\n    public const MINOR_VERSION = 4;\n    public const PATCH_VERSION = 0;\n}\n");
+        foreach ([$current, $latest] as $site) {
+            $results = (new HealthReport(function () { return HEALTH_REPORT_NOW; }))->run($site, [$site], dirname($site->path()));
+            assertTrueValue(!isset(healthReportByKey($results)['joomla_version']), 'no joomla_version result for ' . $site->path());
+        }
+    },
+
+    'a Joomla site without a version file gets no joomla_version result' => function () {
+        $site = healthReportJoomlaSite(temporaryTestFolder() . '/site');
+        $results = (new HealthReport(function () { return HEALTH_REPORT_NOW; }))->run($site, [$site], dirname($site->path()));
+        assertTrueValue(!isset(healthReportByKey($results)['joomla_version']), 'no joomla_version result');
+    },
+
+    'a static site still reports phpinfo.php' => function () {
+        $root = temporaryTestFolder() . '/site';
+        mkdir($root, 0777, true);
+        file_put_contents($root . '/index.html', '<p>Hello</p>');
+        file_put_contents($root . '/phpinfo.php', "<?php phpinfo();\n");
+        $site = new Site($root, 'site', null, null, 'static');
+        $results = (new HealthReport(function () { return HEALTH_REPORT_NOW; }))->run($site, [$site], dirname($root));
+        $byKey = healthReportByKey($results);
+        assertSameValue('problem', $byKey['leftover_files']->status(), 'risky file status');
+        assertContainsText('phpinfo.php', json_encode($byKey['leftover_files']->value()), 'lists phpinfo.php');
+    },
+
 ];

@@ -11,7 +11,7 @@ $store = new ResultStore($toolFolder . '/data');
 $scan = new SiteScan($clock, $store, new HealthReport($clock));
 
 $failed = false;
-$sites = SiteFinder::find($accountRoot);
+$sites = SiteFinder::find($accountRoot, $toolFolder);
 foreach ($sites as $site) {
     try {
         $scan->scanSite($site, $sites, $accountRoot);
